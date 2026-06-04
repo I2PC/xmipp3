@@ -124,6 +124,8 @@ public:
     void writeWeightedMap(FileName fnIn);
     // Write maks
     void writeMask(FileName fnIn);
+    // Write calculated parameters to JSON file in `fn_oroot` as `calculatedParams.json`
+    void writeParamsJson();
 
     // ----------------------- MAIN METHODS ------------------------------
     void run();

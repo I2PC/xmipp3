@@ -36,6 +36,9 @@
  #include <cmath>
  #include <numeric>
  #include <random>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
 
 
 
@@ -359,6 +362,37 @@ void ProgStatisticalMap::writeMask(FileName fnIn)
     // std::cout << "    Coincident distance mask saved at: " << fn_out_coincident_dist << std::endl;
     // std::cout << "    Different  distance mask saved at: " << fn_out_different_dist << std::endl;
     #endif
+}
+
+// Write calculated parameters (currently only finalPOF / partialOccupancyFactor)
+void ProgStatisticalMap::writeParamsJson()
+{
+    // Attempt to get output directory from fn_oroot. Fall back to current directory if empty.
+    std::string outdir;
+    {
+        std::ostringstream oss;
+        oss << fn_oroot;
+        outdir = oss.str();
+    }
+
+    if (outdir.empty()) outdir = ".";
+
+    std::string outfn = outdir + "/calculatedParams.json";
+
+    std::ofstream ofs(outfn);
+    if (!ofs.is_open()) {
+        std::cerr << "[ERROR] Cannot open output params file: " << outfn << std::endl;
+        return;
+    }
+
+    ofs << std::fixed << std::setprecision(6);
+    ofs << "{\n";
+    ofs << "  \"WeighFactor\": " << partialOccupancyFactor << "\n";
+    ofs << "}\n";
+
+    ofs.close();
+
+    std::cout << "Wrote calculated parameters to: " << outfn << std::endl;
 }
 
 
@@ -1309,6 +1343,10 @@ void ProgStatisticalMap::weightMap()
         std::cout << "    No significant difference detected; skipping correction." << std::endl;
         #endif
     }
+
+    // Store the final POF into the object and write params JSON for downstream inspection
+    partialOccupancyFactor = finalPOF;
+    writeParamsJson();
 
     // // ---------------------------------------------------------------------
     // // 7) Apply correction
