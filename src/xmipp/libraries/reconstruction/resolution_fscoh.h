@@ -72,8 +72,9 @@ class ProgFSCoh: public XmippProgram
     MetaDataVec mapPoolMD;
     MDRowVec row;
 
-    // Filtering variables
-    int indexThr;
+    // Thresholds
+    double FSCoh_thr;       // Threshold for FSCoh to consider frequencies as coherent
+    int indexThr;           // Index of the frequency threshold for coherence
 
     // Fourier transformer
     FourierTransformer ft;

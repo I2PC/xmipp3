@@ -387,7 +387,26 @@ void ProgStatisticalMap::writeParamsJson()
 
     ofs << std::fixed << std::setprecision(6);
     ofs << "{\n";
-    ofs << "  \"WeighFactor\": " << partialOccupancyFactor << "\n";
+    ofs << "  \"finalPOF\": " << partialOccupancyFactor << ",\n";
+
+    // FSCoh threshold
+    ofs << "  \"FSCoh_thr\": " << fscoh.FSCoh_thr << ",\n";
+
+    // Serialize FSCoh values (if any) to JSON array
+    std::vector<double> fvals;
+
+    FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh)
+    {
+        fvals.push_back(DIRECT_MULTIDIM_ELEM(fscoh.FSCoh, n));
+    }
+
+    ofs << "  \"FSCoh_values\": [";
+    for (size_t i = 0; i < fvals.size(); ++i) {
+        ofs << fvals[i];
+        if (i + 1 < fvals.size()) ofs << ", ";
+    }
+    ofs << "]\n";
+
     ofs << "}\n";
 
     ofs.close();
