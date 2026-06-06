@@ -30,15 +30,17 @@
  #include "core/xmipp_fftw.h"
  #include "data/filters.h"
  #include "data/morphology.h"
- #include <iostream>
- #include <string>
- #include <chrono>
- #include <cmath>
- #include <numeric>
- #include <random>
+#include <iostream>
+#include <string>
+#include <chrono>
+#include <cmath>
+#include <numeric>
+#include <random>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <algorithm>
+
 
 
 
@@ -364,55 +366,7 @@ void ProgStatisticalMap::writeMask(FileName fnIn)
     #endif
 }
 
-// Write calculated parameters (currently only finalPOF / partialOccupancyFactor)
-void ProgStatisticalMap::writeParamsJson()
-{
-    // Attempt to get output directory from fn_oroot. Fall back to current directory if empty.
-    std::string outdir;
-    {
-        std::ostringstream oss;
-        oss << fn_oroot;
-        outdir = oss.str();
-    }
-
-    if (outdir.empty()) outdir = ".";
-
-    std::string outfn = outdir + "/calculatedParams.json";
-
-    std::ofstream ofs(outfn);
-    if (!ofs.is_open()) {
-        std::cerr << "[ERROR] Cannot open output params file: " << outfn << std::endl;
-        return;
-    }
-
-    ofs << std::fixed << std::setprecision(6);
-    ofs << "{\n";
-    ofs << "  \"finalPOF\": " << partialOccupancyFactor << ",\n";
-
-    // FSCoh threshold
-    ofs << "  \"FSCoh_thr\": " << fscoh.FSCoh_thr << ",\n";
-
-    // Serialize FSCoh values (if any) to JSON array
-    std::vector<double> fvals;
-
-    FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh)
-    {
-        fvals.push_back(DIRECT_MULTIDIM_ELEM(fscoh.FSCoh, n));
-    }
-
-    ofs << "  \"FSCoh_values\": [";
-    for (size_t i = 0; i < fvals.size(); ++i) {
-        ofs << fvals[i];
-        if (i + 1 < fvals.size()) ofs << ", ";
-    }
-    ofs << "]\n";
-
-    ofs << "}\n";
-
-    ofs.close();
-
-    std::cout << "Wrote calculated parameters to: " << outfn << std::endl;
-}
+// (writeParamsJson removed)
 
 
 
@@ -584,6 +538,8 @@ void ProgStatisticalMap::run()
         writeZscoresMap(fn_V);
 
         weightMap();
+        // store POF for this input map (fn_V) into calculatedPOFs
+        calculatedPOFs.emplace_back(fn_V, partialOccupancyFactor);
         writeWeightedMap(fn_V);
         writeMask(fn_V);
 
@@ -1363,9 +1319,54 @@ void ProgStatisticalMap::weightMap()
         #endif
     }
 
-    // Store the final POF into the object and write params JSON for downstream inspection
+    // Store the final POF into the object (JSON writing removed)
     partialOccupancyFactor = finalPOF;
-    writeParamsJson();
+
+    // write JSON with accumulated results (FSCoh thr and values are global)
+    // Attempt to get output directory from fn_oroot. Fall back to current directory if empty.
+    std::string outdir;
+    {
+        std::ostringstream oss;
+        oss << fn_oroot;
+        outdir = oss.str();
+    }
+
+    if (outdir.empty()) outdir = ".";
+
+    std::string outfn = outdir + "/calculatedParams.json";
+
+    std::ofstream ofs(outfn);
+    if (ofs.is_open()) {
+        ofs << std::fixed << std::setprecision(6);
+        ofs << "{\n";
+
+        // Write FSCoh threshold and values
+        ofs << "  \"FSCoh_thr\": " << fscoh.FSCoh_thr << ",\n";
+
+        ofs << "  \"FSCoh_values\": [";
+        bool first = true;
+        FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh)
+        {
+            if (!first) ofs << ", ";
+            ofs << DIRECT_MULTIDIM_ELEM(fscoh.FSCoh, n);
+            first = false;
+        }
+        ofs << "],\n";
+
+        // Write per-map POFs. Note: calculatedPOFs is accumulated at each weightMap call
+        ofs << "  \"mapPOFs\": {\n";
+        for (size_t i = 0; i < calculatedPOFs.size(); ++i) {
+            std::ostringstream name;
+            name << calculatedPOFs[i].first;
+            ofs << "    \"" << name.str() << "\": " << calculatedPOFs[i].second;
+            if (i + 1 < calculatedPOFs.size()) ofs << ",\n";
+            else ofs << "\n";
+        }
+        ofs << "  }\n";
+
+        ofs << "}\n";
+        ofs.close();
+    }
 
     // // ---------------------------------------------------------------------
     // // 7) Apply correction

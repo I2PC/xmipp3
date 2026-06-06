@@ -31,6 +31,9 @@
 #include "core/xmipp_image.h"
 #include "core/xmipp_filename.h"
 #include "reconstruction/resolution_fscoh.h"
+#include <vector>
+#include <utility>
+#include <string>
 
 #define VERBOSE_OUTPUT
 // #define DEBUG_DIM
@@ -99,6 +102,8 @@ class ProgStatisticalMap: public XmippProgram
     double equalizationParam;
     double partialOccupancyFactor;
     std::vector<double> zScoreAccumulator;
+    // Store per-input-map calculated POFs (filename -> POF)
+    std::vector<std::pair<FileName,double>> calculatedPOFs;
 
     // Particle metadata
     MetaDataVec mapPoolMD;
@@ -124,8 +129,6 @@ public:
     void writeWeightedMap(FileName fnIn);
     // Write maks
     void writeMask(FileName fnIn);
-    // Write calculated parameters to JSON file in `fn_oroot` as `calculatedParams.json`
-    void writeParamsJson();
 
     // ----------------------- MAIN METHODS ------------------------------
     void run();
