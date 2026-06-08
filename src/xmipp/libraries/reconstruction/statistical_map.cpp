@@ -135,7 +135,14 @@ void ProgStatisticalMap::defineParams()
 
 void ProgStatisticalMap::writeStatisticalMap() 
 {
+    avgVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    avgVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    avgVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     avgVolume.write(fn_out_avg_map);
+
+    stdVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    stdVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    stdVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     stdVolume.write(fn_out_std_map);
 
     #ifdef DEBUG_OUTPUT_FILES
@@ -145,6 +152,9 @@ void ProgStatisticalMap::writeStatisticalMap()
 
 void ProgStatisticalMap::writeMedianMap() 
 {
+    medianMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    medianMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    medianMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     medianMap.write(fn_out_median_map);
 
     #ifdef DEBUG_OUTPUT_FILES
@@ -154,6 +164,9 @@ void ProgStatisticalMap::writeMedianMap()
 
 void ProgStatisticalMap::writeMadMap() 
 {
+    MADMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    MADMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    MADMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     MADMap.write(fn_out_mad_map);
 
     #ifdef DEBUG_OUTPUT_FILES
@@ -203,7 +216,10 @@ void ProgStatisticalMap::writeZscoresMap(FileName fnIn)
     }
 
     // ---- Write output Z-scores volume ----
-       V_Zscores.write(fnOut);
+    V_Zscores.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    V_Zscores.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    V_Zscores.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
+    V_Zscores.write(fnOut);
 
     #ifdef DEBUG_OUTPUT_FILES
     std::cout << "    Z-scores map saved at: " << fnOut << std::endl;
@@ -251,6 +267,9 @@ void ProgStatisticalMap::writeZscoresMADMap(FileName fnIn)
     }
 
     // ---- Write output Z-scores MAD volume ----
+    V_ZscoresMAD.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    V_ZscoresMAD.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    V_ZscoresMAD.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     V_ZscoresMAD.write(fnOut);
 
     #ifdef DEBUG_OUTPUT_FILES
@@ -275,6 +294,9 @@ void ProgStatisticalMap::writeWeightedMap(FileName fnIn)
     }
 
     //Write output weighted volume
+    V.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    V.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    V.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     V.write(fnOut);
 }
 
@@ -339,12 +361,21 @@ void ProgStatisticalMap::writeMask(FileName fnIn)
     {
         Image<int> saveMask;
         saveMask() = coincidentMask;
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
         saveMask.write(fn_out_coincident_mask);
 
         saveMask() = differentMask;
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
         saveMask.write(fn_out_different_mask);
 
         saveMask() = differentMask_dilated;
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
         saveMask.write(fn_out_different_mask_dilated);
     }
 
@@ -668,6 +699,9 @@ void ProgStatisticalMap::preprocessMap(FileName fnIn)
         if (!f.good()) break;
     }
 
+    V.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    V.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    V.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     V.write(fnOut);
 
     std::cout << "    Preprocessed map saved at: " << fnOut << std::endl;
@@ -794,6 +828,9 @@ void ProgStatisticalMap::computeStatisticalMaps()
     std::string debugFileFn = fn_oroot + "positive_mask.mrc";
 
     saveImage() = positiveMask;
+    saveImage.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    saveImage.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    saveImage.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     saveImage.write(debugFileFn);
 
     std::cout << "    Positive mask saved at: " << debugFileFn << std::endl;
@@ -815,7 +852,11 @@ void ProgStatisticalMap::calculateAvgDiffMap()
 
     avgDiffVolume() /= Ndim;
 
+    avgDiffVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    avgDiffVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    avgDiffVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     avgDiffVolume.write(fn_oroot + "statsMap_avgDiff.mrc");
+
 }
 
 void ProgStatisticalMap::computeSigmaNormMAD(double& sigmaNorm) 
@@ -2065,6 +2106,9 @@ void ProgStatisticalMap::createRadiusMask()
     std::string debugFileFn = fn_oroot + "ROI_mask.mrc";
 
     saveImage() = ROI_mask;
+    saveImage.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    saveImage.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    saveImage.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     saveImage.write(debugFileFn);
 
     std::cout << "    ROI mask saved at: " << debugFileFn << std::endl;
