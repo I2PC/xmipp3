@@ -398,6 +398,67 @@ void ProgStatisticalMap::writeMask(FileName fnIn)
 }
 
 
+void ProgStatisticalMap::writeCalculatedParamsJson()
+{
+    // Lightweight instrumentation: mark entry to JSON writer
+    std::cerr << "DBG:JSON_BEGIN\n";
+    // Attempt to get output directory from fn_oroot. Fall back to current directory if empty.
+    std::string outdir;
+    {
+        std::ostringstream oss;
+        oss << fn_oroot;
+        outdir = oss.str();
+    }
+        std::cerr << "DEBUG_MARKER: DBG_JSON_START" << std::endl;
+    if (outdir.empty()) outdir = ".";
+
+    std::string outfn = outdir + "/calculatedParams.json";
+
+    std::ofstream ofs(outfn);
+    if (ofs.is_open()) {
+        std::cerr << "DBG:JSON_FILE_OPENED: " << outfn << "\n";
+        ofs << std::fixed << std::setprecision(6);
+        ofs << "{\n";
+
+        // Write FSCoh threshold and values
+        ofs << "  \"FSCoh_thr\": " << fscoh.FSCoh_thr << ",\n";
+
+        ofs << "  \"FSCoh_values\": [";
+        bool first = true;
+        FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh)
+        {
+            if (!first) ofs << ", ";
+            ofs << DIRECT_MULTIDIM_ELEM(fscoh.FSCoh, n);
+            first = false;
+        }
+        ofs << "],\n";
+
+        // Write per-map POFs. Note: calculatedPOFs is accumulated at each weightMap call
+        ofs << "  \"mapPOFs\": {\n";
+        for (size_t i = 0; i < calculatedPOFs.size(); ++i) {
+            std::ostringstream name;
+            name << calculatedPOFs[i].first;
+            ofs << "    \"" << name.str() << "\": " << calculatedPOFs[i].second;
+            if (i + 1 < calculatedPOFs.size()) ofs << ",\n";
+            else ofs << "\n";
+        }
+        ofs << "  }\n";
+
+        ofs << "}\n";
+        ofs.close();
+        std::cerr << "DEBUG_MARKER: DBG_JSON_END" << std::endl;
+        #ifdef VERBOSE_OUTPUT
+        std::cout << "Wrote calculated parameters to: " << outfn << std::endl;
+        #endif
+    }
+    else
+    {
+        std::cerr << "[WARN] Could not open JSON output file: " << outfn << std::endl;
+    }
+    std::cerr << "DBG:JSON_END\n";
+}
+
+
 // Main method ===================================================================
 void ProgStatisticalMap::run()
 {
@@ -428,7 +489,7 @@ void ProgStatisticalMap::run()
         V.clear();
         V.read(fn_V); 
 
-       if (!dimInitialized)
+        if (!dimInitialized)
         {
             // Generate side info
             generateSideInfo();
@@ -579,6 +640,9 @@ void ProgStatisticalMap::run()
     #ifdef VERBOSE_OUTPUT
     std::cout << "Input maps succesfully analyzed!\n" << std::endl;
     #endif
+
+    // Write the calculated parameters (FSCoh + per-map POFs) once after all maps processed
+    writeCalculatedParamsJson();
 
     auto t2 = std::chrono::high_resolution_clock::now();
     auto ms_int = std::chrono::duration_cast<std::chrono::milliseconds>(t2 - t1);
@@ -1359,55 +1423,12 @@ void ProgStatisticalMap::weightMap()
         #endif
     }
 
-    // Store the final POF into the object (JSON writing removed)
+    // Store the final POF into the object
     partialOccupancyFactor = finalPOF;
 
-    // write JSON with accumulated results (FSCoh thr and values are global)
-    // Attempt to get output directory from fn_oroot. Fall back to current directory if empty.
-    std::string outdir;
-    {
-        std::ostringstream oss;
-        oss << fn_oroot;
-        outdir = oss.str();
-    }
-
-    if (outdir.empty()) outdir = ".";
-
-    std::string outfn = outdir + "/calculatedParams.json";
-
-    std::ofstream ofs(outfn);
-    if (ofs.is_open()) {
-        ofs << std::fixed << std::setprecision(6);
-        ofs << "{\n";
-
-        // Write FSCoh threshold and values
-        ofs << "  \"FSCoh_thr\": " << fscoh.FSCoh_thr << ",\n";
-
-        ofs << "  \"FSCoh_values\": [";
-        bool first = true;
-        FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh)
-        {
-            if (!first) ofs << ", ";
-            ofs << DIRECT_MULTIDIM_ELEM(fscoh.FSCoh, n);
-            first = false;
-        }
-        ofs << "],\n";
-
-        // Write per-map POFs. Note: calculatedPOFs is accumulated at each weightMap call
-        ofs << "  \"mapPOFs\": {\n";
-        for (size_t i = 0; i < calculatedPOFs.size(); ++i) {
-            std::ostringstream name;
-            name << calculatedPOFs[i].first;
-            ofs << "    \"" << name.str() << "\": " << calculatedPOFs[i].second;
-            if (i + 1 < calculatedPOFs.size()) ofs << ",\n";
-            else ofs << "\n";
-        }
-        ofs << "  }\n";
-
-        ofs << "}\n";
-        ofs.close();
-    }
-
+    // NOTE: JSON writing for calculated parameters has been moved to
+    // `writeCalculatedParamsJson()` and is invoked once after all maps
+    // have been processed (see `run()`).
     // // ---------------------------------------------------------------------
     // // 7) Apply correction
     // // ---------------------------------------------------------------------
