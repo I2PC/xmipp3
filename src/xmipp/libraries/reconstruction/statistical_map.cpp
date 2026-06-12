@@ -400,8 +400,7 @@ void ProgStatisticalMap::writeMask(FileName fnIn)
 
 void ProgStatisticalMap::writeCalculatedParamsJson()
 {
-    // Lightweight instrumentation: mark entry to JSON writer
-    std::cerr << "DBG:JSON_BEGIN\n";
+    // Write calculated parameters JSON (no debug traces)
     // Attempt to get output directory from fn_oroot. Fall back to current directory if empty.
     std::string outdir;
     {
@@ -409,14 +408,12 @@ void ProgStatisticalMap::writeCalculatedParamsJson()
         oss << fn_oroot;
         outdir = oss.str();
     }
-        std::cerr << "DEBUG_MARKER: DBG_JSON_START" << std::endl;
     if (outdir.empty()) outdir = ".";
 
     std::string outfn = outdir + "/calculatedParams.json";
 
     std::ofstream ofs(outfn);
     if (ofs.is_open()) {
-        std::cerr << "DBG:JSON_FILE_OPENED: " << outfn << "\n";
         ofs << std::fixed << std::setprecision(6);
         ofs << "{\n";
 
@@ -446,7 +443,6 @@ void ProgStatisticalMap::writeCalculatedParamsJson()
 
         ofs << "}\n";
         ofs.close();
-        std::cerr << "DEBUG_MARKER: DBG_JSON_END" << std::endl;
         #ifdef VERBOSE_OUTPUT
         std::cout << "Wrote calculated parameters to: " << outfn << std::endl;
         #endif
@@ -455,7 +451,7 @@ void ProgStatisticalMap::writeCalculatedParamsJson()
     {
         std::cerr << "[WARN] Could not open JSON output file: " << outfn << std::endl;
     }
-    std::cerr << "DBG:JSON_END\n";
+    // JSON writer finished
 }
 
 
