@@ -191,7 +191,7 @@ void ProgFSCoh::fourierShellCoherence(MetaDataVec mapPoolMD)
 void ProgFSCoh::calculateResolutionThreshold()
 {
     // Define Coherence threhold
-	FSCoh_thr = (Ndim + 3.0)/(4.0*Ndim);
+	FSCoh_thr = (Ndim + 3.0) / (4.0 * Ndim);
 
 	// Initialize threshold index to max frequency
 	indexThr = NZYXSIZE(FSCoh) - 1;
@@ -205,8 +205,10 @@ void ProgFSCoh::calculateResolutionThreshold()
         }
     }
 
+	FSCoh_res = sampling_rate / (1.0 * indexThr / (2.0 * NZYXSIZE(FSCoh)));
+	
     std::cout << "  Frequency thresholded at (for FSCoh > " << FSCoh_thr << "): " 
-			  << sampling_rate*(((float)indexThr/(float)NZYXSIZE(FSCoh))) << "A"
+			  << FSCoh_res << "A"
 			  << " (normalized " << (0.5*(float)indexThr/(float)NZYXSIZE(FSCoh)) << ")" << std::endl;
 }
 

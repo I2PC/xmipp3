@@ -75,6 +75,7 @@ class ProgFSCoh: public XmippProgram
 
     // Thresholds
     double FSCoh_thr;       // Threshold for FSCoh to consider frequencies as coherent
+    double FSCoh_res;       // Physical resolution reported by thresholding of the FSCoh
     int indexThr;           // Index of the frequency threshold for coherence
 
     // Fourier transformer
