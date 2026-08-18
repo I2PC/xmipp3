@@ -419,6 +419,7 @@ void ProgStatisticalMap::writeCalculatedParamsJson()
 
         // Write FSCoh threshold and values
         ofs << "  \"FSCoh_thr\": " << fscoh.FSCoh_thr << ",\n";
+        ofs << "  \"FSCoh_resolution\": " << fscoh.FSCoh_res << ",\n";
 
         ofs << "  \"FSCoh_values\": [";
         bool first = true;
@@ -440,6 +441,8 @@ void ProgStatisticalMap::writeCalculatedParamsJson()
             first = false;
         }
         ofs << "],\n";
+
+        ofs << "  \"freq_physical_unit\": \"1/A\",\n";
 
         // Write per-map POFs. Note: calculatedPOFs is accumulated at each weightMap call
         ofs << "  \"mapPOFs\": {\n";
