@@ -170,14 +170,16 @@ void ProgFSCoh::fourierShellCoherence(MetaDataVec mapPoolMD)
     FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(FSCoh)
 	{
         double value;
+        const double freqPhysical = sampling_rate / (1.0 * n / (2.0 * NZYXSIZE(FSCoh)));
 
 		value = DIRECT_MULTIDIM_ELEM(FSCoh_num,n) / (Ndim * DIRECT_MULTIDIM_ELEM(FSCoh_den,n));
 		DIRECT_MULTIDIM_ELEM(FSCoh,n) = value;
+        DIRECT_MULTIDIM_ELEM(FSCoh_freq_physical, n) = freqPhysical;
 
 		id = md.addObject();
 		// This label vamos a querer que sea _resolutionFSCoh
 		md.setValue(MDL_X, value, id);
-		md.setValue(MDL_RESOLUTION_FREQ, (1.0 * n / (2 * NZYXSIZE(FSCoh))), id);
+		md.setValue(MDL_RESOLUTION_FREQ, freqPhysical, id);
 	}
 
 	std::string outputMD = fn_oroot + "FSCoh.xmd";
@@ -224,6 +226,7 @@ void ProgFSCoh::composefreqMap()
 
     // Use this dimension to initialize mFSC auxiliary maps
     FSCoh.initZeros(std::min(Xdim_ft, std::min(Ydim_ft, Zdim_ft)));
+    FSCoh_freq_physical.initZeros(std::min(Xdim_ft, std::min(Ydim_ft, Zdim_ft)));
     FSCoh_num.initZeros(std::min(Xdim_ft, std::min(Ydim_ft, Zdim_ft)));
     FSCoh_den.initZeros(std::min(Xdim_ft, std::min(Ydim_ft, Zdim_ft)));
     FSCoh_map2.initZeros(Zdim_ft, Ydim_ft, Xdim_ft);

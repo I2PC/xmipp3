@@ -61,6 +61,7 @@ class ProgFSCoh: public XmippProgram
     // Data variables
     MultidimArray<double> freqMap;                      // Frequency mapping in Fourier space
     MultidimArray<double> FSCoh;                        // Fourier Shell Coherence
+    MultidimArray<double> FSCoh_freq_physical;          // Physical frequency axis (1/A) for FSCoh
     MultidimArray<double> FSCoh_num;                    // Fourier Shell Coherence numerator
     MultidimArray<double> FSCoh_den;                    // Fourier Shell Coherence denominator
     MultidimArray<std::complex<double>> FSCoh_map;      // Complex map components
