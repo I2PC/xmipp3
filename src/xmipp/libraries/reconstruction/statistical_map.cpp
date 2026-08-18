@@ -430,6 +430,17 @@ void ProgStatisticalMap::writeCalculatedParamsJson()
         }
         ofs << "],\n";
 
+        // Write FSCoh frequency vector (stored in fscoh)
+        ofs << "  \"FSCoh_freq_physical\": [";
+        first = true;
+        FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh_freq_physical)
+        {
+            if (!first) ofs << ", ";
+            ofs << DIRECT_MULTIDIM_ELEM(fscoh.FSCoh_freq_physical, n);
+            first = false;
+        }
+        ofs << "],\n";
+
         // Write per-map POFs. Note: calculatedPOFs is accumulated at each weightMap call
         ofs << "  \"mapPOFs\": {\n";
         for (size_t i = 0; i < calculatedPOFs.size(); ++i) {
