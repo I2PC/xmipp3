@@ -420,7 +420,6 @@ void ProgStatisticalMap::writeCalculatedParamsJson()
         // Write FSCoh threshold and values
         ofs << "  \"FSCoh_thr\": " << fscoh.FSCoh_thr << ",\n";
         ofs << "  \"FSCoh_resolution\": " << fscoh.FSCoh_res << ",\n";
-
         ofs << "  \"FSCoh_values\": [";
         bool first = true;
         FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh)
@@ -436,12 +435,23 @@ void ProgStatisticalMap::writeCalculatedParamsJson()
         first = true;
         FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh_freq_physical)
         {
-            if (!first) ofs << ", ";
-            ofs << DIRECT_MULTIDIM_ELEM(fscoh.FSCoh_freq_physical, n);
+            if (!first)
+                ofs << ", ";
+        
+            double v = DIRECT_MULTIDIM_ELEM(fscoh.FSCoh_freq_physical, n);
+        
+            if (std::isnan(v))
+                ofs << "NaN";
+            else if (std::isinf(v))
+                ofs << (v > 0 ? "Infinity" : "-Infinity");
+            else
+                ofs << v;
+        
             first = false;
         }
         ofs << "],\n";
 
+        // Write frequency vector units
         ofs << "  \"freq_physical_unit\": \"1/A\",\n";
 
         // Write per-map POFs. Note: calculatedPOFs is accumulated at each weightMap call
