@@ -760,7 +760,8 @@ void ProgStatisticalMap::computeStatisticalMaps()
         
         double avg_av, std_av;
         avgVolume().computeAvgStdev_within_binary_mask(ROI_mask, avg_av, std_av);
-        std::cout << "    STd of avgVolume() in ROI_mask mask: " << std_av << std::endl;
+        (void)avg_av; // intentionally unused; only std_av is needed
+        std::cout << "    STD of avgVolume() in ROI_mask mask: " << std_av << std::endl;
 
         positiveMask.initZeros(Zdim, Ydim, Xdim);
 
@@ -797,6 +798,7 @@ void ProgStatisticalMap::calculateZscoresMap()
     double mapMAD;
     double foo;
     MADMap().computeAvgStdev_within_binary_mask(positiveMask, mapMAD, foo);
+    (void)foo; // intentionally unused; only average(MAD) is used
     mapMAD = mapMAD * 1.4826; // Scale MAD to estimate sigma under normality
 
     #ifdef DEBUG_STATISTICAL_MAP
@@ -807,14 +809,10 @@ void ProgStatisticalMap::calculateZscoresMap()
     {
         if (DIRECT_MULTIDIM_ELEM(ROI_mask,n) > 0)
         {
-            double mad_local = DIRECT_MULTIDIM_ELEM(MADMap(), n);
-            mad_local = mad_local * 1.4826; // Scale MAD to estimate sigma under normality
-            double median_local  = DIRECT_MULTIDIM_ELEM(medianMap(), n);
-            double val = DIRECT_MULTIDIM_ELEM(V(), n);
-
-            double zscore = 0.0;
-            
-            zscore  = (DIRECT_MULTIDIM_ELEM(V(),n) - DIRECT_MULTIDIM_ELEM(avgVolume(),n)) / sqrt(mapMAD*mapMAD + DIRECT_MULTIDIM_ELEM(stdVolume(),n)*DIRECT_MULTIDIM_ELEM(stdVolume(),n));
+            const double zscore =
+                (DIRECT_MULTIDIM_ELEM(V(),n) - DIRECT_MULTIDIM_ELEM(avgVolume(),n)) /
+                sqrt(mapMAD*mapMAD +
+                     DIRECT_MULTIDIM_ELEM(stdVolume(),n)*DIRECT_MULTIDIM_ELEM(stdVolume(),n));
 
             DIRECT_MULTIDIM_ELEM(V_Zscores(), n) = zscore;
         }

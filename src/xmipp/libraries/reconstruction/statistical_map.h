@@ -116,11 +116,11 @@ public:
     void writeStatisticalMap();
     // Write Z-scores map
     void writeZscoresMap(FileName fnIn);
-    // Write computed parameters (FSCoh + per-map POFs) to JSON
+    // Write computed parameters to JSON
     void writeCalculatedParamsJson();
     // Write weighted map
     void writeWeightedMap(FileName fnIn);
-    // Write maks
+    // Write mask
     void writeMask(FileName fnIn);
 
     // ----------------------- MAIN METHODS ------------------------------
