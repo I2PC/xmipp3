@@ -33,7 +33,6 @@
 #include "reconstruction/resolution_fscoh.h"
 #include <vector>
 #include <utility>
-#include <string>
 
 #define VERBOSE_OUTPUT
 // #define DEBUG_DIM
@@ -88,26 +87,19 @@ class ProgStatisticalMap: public XmippProgram
     Image<double> V_Zscores;                // Each z-scores map from pool
     Image<double> avgVolume;                // Average volume
     Image<double> stdVolume;                // Standard deviation volume
-    Image<double> avgDiffVolume;            // Average difference volume
     MultidimArray<int> ROI_mask;            // Mask for focus analysis if protein radius provided
     MultidimArray<int> coincidentMask;      // Mask for coincident regions between each input map and the statiscal pool
     MultidimArray<int> differentMask;       // Mask for different regions between each input map and the statiscal pool
     MultidimArray<int> differentMask_dilated;       // Mask for positive values in each input map + backgorund
     MultidimArray<int> positiveMask;                // Mask for positive values in each input map
-    MultidimArray<double> distanceCoincidentMask;
-    MultidimArray<double> distanceDifferentMask;
 
     // Calculated parameters
-    std::vector<double> histogramEqualizationParameters;
-    double equalizationParam;
     double partialOccupancyFactor;
-    std::vector<double> zScoreAccumulator;
     // Store per-input-map calculated POFs (filename -> POF)
     std::vector<std::pair<FileName,double>> calculatedPOFs;
 
     // Particle metadata
     MetaDataVec mapPoolMD;
-    MDRowVec row;
 
     // FSCoh
     ProgFSCoh fscoh;
@@ -140,23 +132,12 @@ public:
     void preprocessMap(FileName fnIn);
     void processStaticalMap();
     void computeStatisticalMaps();
-    void calculateAvgDiffMap();
-    void computeSigmaNormMAD(double& sigmaNorm);
-    void computeSigmaNormIQR(double& sigmaNorm);
     void weightMap();
 
     // ---------------------- UTILS METHODS ------------------------------
     // Generate side info
     void generateSideInfo();
     void createRadiusMask();
-    void generateDistanceMask(MultidimArray<int>& mask, MultidimArray<double>& maskDistance, double tao);
-
-    double t_cdf(double t, int nu);
-    double t_p_value(double t_stat, int nu);
-    double percentile(const std::vector<double>& values, double p);
-
-
-    // Methdos for new approach
     double median(std::vector<double> v);
     void computeMedianMap();
     void writeMedianMap();
@@ -164,7 +145,6 @@ public:
     void computemMADMap();
     void calculateZscoreMADMap();
     void writeZscoresMADMap(FileName fnIn);
-
 };
 //@}
 #endif
