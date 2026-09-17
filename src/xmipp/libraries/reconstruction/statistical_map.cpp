@@ -224,56 +224,6 @@ void ProgStatisticalMap::writeZscoresMap(FileName fnIn)
     #endif
 }
 
-void ProgStatisticalMap::writeZscoresMADMap(FileName fnIn)
-{
-    // ---- Basic sanity checks ----
-    if (fn_oroot.empty())
-        throw std::runtime_error("Output root directory 'fn_oroot' is empty.");
-
-    // ---- Extract base name (without path, without extension) ----
-    size_t lastSlashPos = fnIn.find_last_of("/\\");
-    if (lastSlashPos == FileName::npos) {
-        lastSlashPos = static_cast<size_t>(-1); // ensures substr starts at 0
-    }
-
-    size_t lastDotPos = fnIn.find_last_of('.');
-    if (lastDotPos == FileName::npos || lastDotPos <= lastSlashPos) {
-        // No extension or dot is part of the path segment: treat whole filename as base
-        lastDotPos = fnIn.size();
-    }
-
-    FileName base = fnIn.substr(lastSlashPos + 1, lastDotPos - lastSlashPos - 1);
-
-    // ---- Build the output directory prefix with exactly one separator ----
-    const bool rootHasSep = (fn_oroot.back() == '/' || fn_oroot.back() == '\\');
-    const FileName sep = rootHasSep ? "" : FileName("/");
-
-    // ---- Try candidates until we find a free name ----
-    FileName fnOut;
-    for (int counter = 0;; ++counter) {
-        if (counter == 0) {
-            fnOut = fn_oroot + sep + base + "_ZscoresMAD.mrc";
-        } else {
-            fnOut = fn_oroot + sep + base + "_ZscoresMAD_" + std::to_string(counter) + ".mrc";
-        }
-
-        std::ifstream test(fnOut);
-        if (!test.good()) {
-            break; // free name found
-        }
-        // else keep looping and try the next suffix
-    }
-
-    // ---- Write output Z-scores MAD volume ----
-    V_ZscoresMAD.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
-    V_ZscoresMAD.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
-    V_ZscoresMAD.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
-    V_ZscoresMAD.write(fnOut);
-
-    #ifdef DEBUG_OUTPUT_FILES
-    std::cout << "    Z-scores MAD map saved at: " << fnOut << std::endl;
-       #endif
-}
 
 void ProgStatisticalMap::writeWeightedMap(FileName fnIn) 
 {
@@ -497,7 +447,6 @@ void ProgStatisticalMap::run()
             stdVolume().initZeros(Zdim, Ydim, Xdim);
             medianMap().initZeros(Zdim, Ydim, Xdim);
             MADMap().initZeros(Zdim, Ydim, Xdim);
-            V_ZscoresMAD().initZeros(Zdim, Ydim, Xdim);
 
             dimInitialized = true;
         }
@@ -563,10 +512,8 @@ void ProgStatisticalMap::run()
         V_Zscores().initZeros(Zdim, Ydim, Xdim);
         coincidentMask.initZeros(Zdim, Ydim, Xdim);
         differentMask.initZeros(Zdim, Ydim, Xdim);
-        V_ZscoresMAD().initZeros(Zdim, Ydim, Xdim);
         
-        calculateZscoreMADMap();
-        writeZscoresMADMap(fn_V);
+        calculateZscoresMap();
         writeZscoresMap(fn_V);
 
         weightMap();
@@ -841,7 +788,7 @@ void ProgStatisticalMap::computeStatisticalMaps()
     #endif   
 }
 
-void ProgStatisticalMap::calculateZscoreMADMap()
+void ProgStatisticalMap::calculateZscoresMap()
 {
     #ifdef DEBUG_STATISTICAL_MAP
     std::cout << "    Calculating Zscore MAD map..." << std::endl;
@@ -865,16 +812,10 @@ void ProgStatisticalMap::calculateZscoreMADMap()
             double median_local  = DIRECT_MULTIDIM_ELEM(medianMap(), n);
             double val = DIRECT_MULTIDIM_ELEM(V(), n);
 
-            double zscoreMAD = 0.0;
             double zscore = 0.0;
             
-            zscoreMAD = (val - median_local) / sqrt(mapMAD*mapMAD + mad_local * mad_local);
-            // zscoreMAD = (DIRECT_MULTIDIM_ELEM(V(),n) - DIRECT_MULTIDIM_ELEM(avgVolume(),n)) / sqrt(mapMAD*mapMAD + mad_local * mad_local);
             zscore  = (DIRECT_MULTIDIM_ELEM(V(),n) - DIRECT_MULTIDIM_ELEM(avgVolume(),n)) / sqrt(mapMAD*mapMAD + DIRECT_MULTIDIM_ELEM(stdVolume(),n)*DIRECT_MULTIDIM_ELEM(stdVolume(),n));
-            // zscore  = (DIRECT_MULTIDIM_ELEM(V(),n) - DIRECT_MULTIDIM_ELEM(avgVolume(),n)) / sqrt(mad_local*mad_local + DIRECT_MULTIDIM_ELEM(stdVolume(),n)*DIRECT_MULTIDIM_ELEM(stdVolume(),n));
-            // zscore  = (DIRECT_MULTIDIM_ELEM(V(),n) - DIRECT_MULTIDIM_ELEM(avgVolume(),n)) / sqrt(DIRECT_MULTIDIM_ELEM(stdVolume(),n)*DIRECT_MULTIDIM_ELEM(stdVolume(),n));
 
-            DIRECT_MULTIDIM_ELEM(V_ZscoresMAD(), n) = zscoreMAD;
             DIRECT_MULTIDIM_ELEM(V_Zscores(), n) = zscore;
         }
     }

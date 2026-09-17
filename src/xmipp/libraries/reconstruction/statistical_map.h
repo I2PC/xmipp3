@@ -80,7 +80,6 @@ class ProgStatisticalMap: public XmippProgram
     Image<double> referenceMapPool;         // Reference map pool
     Image<double> medianMap;                // Median volume
     Image<double> MADMap;                   // MAD volume
-    Image<double> V_ZscoresMAD;             // Each z-scores map using MAD from pool
 
     FileName fn_V;                          // Filename for each input volume from pool
     Image<double> V;                        // Each input volume from pool
@@ -143,8 +142,7 @@ public:
     void writeMedianMap();
     void writeMadMap();
     void computemMADMap();
-    void calculateZscoreMADMap();
-    void writeZscoresMADMap(FileName fnIn);
+    void calculateZscoresMap();
 };
 //@}
 #endif
