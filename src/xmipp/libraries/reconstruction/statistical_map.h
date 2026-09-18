@@ -104,6 +104,12 @@ class ProgStatisticalMap: public XmippProgram
     ProgFSCoh fscoh;
 
 public:
+    // Execution mode: characterize | analyze | all
+    std::string exec_mode = "all";
+    FileName fn_input_characterize;   // analyze: characterize JSON input
+    FileName fn_output_characterize;  // characterize/all: characterize JSON output
+    FileName fn_output_analyze;       // analyze/all: analyze JSON output
+    bool useStoredCharacterizationMasks = false;
 
     // ---------------------- IN/OUT METHODS -----------------------------
     // Define parameters
@@ -117,14 +123,17 @@ public:
     // Write Z-scores map
     void writeZscoresMap(FileName fnIn);
     // Write computed parameters to JSON
-    void writeCalculatedParamsJson();
-    // Write weighted map
+    void writeCalculatedParamsJson();   // analyze_output.json
+    void writeCharacterizeOutputJson(); // writes fn_output_characterize
+    void loadCharacterizeInputJson();   // reads fn_input_characterize
     void writeWeightedMap(FileName fnIn);
     // Write mask
     void writeMask(FileName fnIn);
 
     // ----------------------- MAIN METHODS ------------------------------
     void run();
+    void runCharacterizePhase();
+    void runAnalyzePhase();
 
     // ----------------------- CORE METHODS ------------------------------
     void calculateFSCoh();

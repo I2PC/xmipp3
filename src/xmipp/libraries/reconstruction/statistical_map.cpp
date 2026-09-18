@@ -38,53 +38,246 @@
 #include <iomanip>
 #include <sstream>
 #include <algorithm>
+#include <limits>
 
 
 
+
+namespace
+{
+    static std::string trim(const std::string &s)
+    {
+        const size_t b = s.find_first_not_of(" \t\r\n");
+        if (b == std::string::npos) return "";
+        const size_t e = s.find_last_not_of(" \t\r\n");
+        return s.substr(b, e - b + 1);
+    }
+
+    static std::string readAllText(const std::string &fn)
+    {
+        std::ifstream ifs(fn);
+        if (!ifs) REPORT_ERROR(ERR_IO_NOTEXIST, ("Cannot open JSON file: " + fn).c_str());
+        std::ostringstream oss;
+        oss << ifs.rdbuf();
+        return oss.str();
+    }
+
+    static std::string jsonRaw(const std::string &j, const std::string &key)
+    {
+        const std::string k = "\"" + key + "\"";
+        size_t p = j.find(k);
+        if (p == std::string::npos) REPORT_ERROR(ERR_ARG_INCORRECT, ("Missing key in JSON: " + key).c_str());
+        p = j.find(':', p);
+        if (p == std::string::npos) REPORT_ERROR(ERR_ARG_INCORRECT, ("Malformed JSON key: " + key).c_str());
+        ++p;
+        while (p < j.size() && isspace(static_cast<unsigned char>(j[p]))) ++p;
+        if (p >= j.size()) REPORT_ERROR(ERR_ARG_INCORRECT, ("Malformed JSON value: " + key).c_str());
+
+        if (j[p] == '"')
+        {
+            size_t e = j.find('"', p + 1);
+            if (e == std::string::npos) REPORT_ERROR(ERR_ARG_INCORRECT, ("Malformed JSON string: " + key).c_str());
+            return j.substr(p, e - p + 1);
+        }
+        if (j[p] == '[')
+        {
+            int depth = 0;
+            size_t e = p;
+            for (; e < j.size(); ++e)
+            {
+                if (j[e] == '[') depth++;
+                else if (j[e] == ']')
+                {
+                    depth--;
+                    if (depth == 0) break;
+                }
+            }
+            if (e >= j.size()) REPORT_ERROR(ERR_ARG_INCORRECT, ("Malformed JSON array: " + key).c_str());
+            return j.substr(p, e - p + 1);
+        }
+
+        size_t e = p;
+        while (e < j.size() && j[e] != ',' && j[e] != '}' && j[e] != '\n' && j[e] != '\r') ++e;
+        return trim(j.substr(p, e - p));
+    }
+
+    static std::string jsonString(const std::string &j, const std::string &key)
+    {
+        std::string r = jsonRaw(j, key);
+        if (r.size() >= 2 && r.front() == '"' && r.back() == '"') return r.substr(1, r.size() - 2);
+        REPORT_ERROR(ERR_ARG_INCORRECT, ("JSON key is not string: " + key).c_str());
+        return "";
+    }
+
+    static double parseSpecialDouble(const std::string &s)
+    {
+        if (s == "NaN") return std::numeric_limits<double>::quiet_NaN();
+        if (s == "Infinity") return std::numeric_limits<double>::infinity();
+        if (s == "-Infinity") return -std::numeric_limits<double>::infinity();
+        return std::stod(s);
+    }
+
+    static double jsonDouble(const std::string &j, const std::string &key)
+    {
+        return parseSpecialDouble(trim(jsonRaw(j, key)));
+    }
+
+    static int jsonInt(const std::string &j, const std::string &key)
+    {
+        return static_cast<int>(std::llround(jsonDouble(j, key)));
+    }
+
+    static std::vector<double> jsonDoubleArray(const std::string &j, const std::string &key)
+    {
+        const std::string raw = jsonRaw(j, key);
+        if (raw.size() < 2 || raw.front() != '[' || raw.back() != ']')
+            REPORT_ERROR(ERR_ARG_INCORRECT, ("JSON key is not array: " + key).c_str());
+
+        std::string body = trim(raw.substr(1, raw.size() - 2));
+        std::vector<double> out;
+        if (body.empty()) return out;
+
+        std::stringstream ss(body);
+        std::string tok;
+        while (std::getline(ss, tok, ','))
+            out.push_back(parseSpecialDouble(trim(tok)));
+        return out;
+    }
+
+    static bool jsonHasKey(const std::string &j, const std::string &key)
+    {
+        return j.find("\"" + key + "\"") != std::string::npos;
+    }
+
+    static void regenerateFreqMapFromVolume(Image<double> &V, MultidimArray<double> &freqMap)
+    {
+        FourierTransformer ft;
+        MultidimArray<std::complex<double>> V_ft;
+        ft.FourierTransform(V(), V_ft, false); // get Fourier grid shape
+
+        freqMap.initZeros(ZSIZE(V_ft), YSIZE(V_ft), XSIZE(V_ft));
+
+        const int nz = static_cast<int>(ZSIZE(V()));
+        const int ny = static_cast<int>(YSIZE(V()));
+
+        for (size_t k = 0; k < ZSIZE(V_ft); ++k)
+        {
+            const int kz = (static_cast<int>(k) <= nz / 2) ? static_cast<int>(k) : static_cast<int>(k) - nz;
+            for (size_t i = 0; i < YSIZE(V_ft); ++i)
+            {
+                const int ky = (static_cast<int>(i) <= ny / 2) ? static_cast<int>(i) : static_cast<int>(i) - ny;
+                for (size_t j = 0; j < XSIZE(V_ft); ++j)
+                {
+                    const int kx = static_cast<int>(j); // half-spectrum axis
+                    DIRECT_ZYX_ELEM(freqMap, k, i, j) = std::sqrt(double(kx*kx + ky*ky + kz*kz));
+                }
+            }
+        }
+    }
+}
 
 // I/O methods ===================================================================
 void ProgStatisticalMap::readParams()
 {
-    fn_mapPool = getParam("-i");
-    fn_mapPool_statistical = getParam("--input_mapPool");
+    exec_mode = checkParam("--mode") ? (std::string)getParam("--mode") : "all";
+    if (exec_mode != "characterize" && exec_mode != "analyze" && exec_mode != "all")
+        REPORT_ERROR(ERR_ARG_INCORRECT, "--mode must be one of: characterize|analyze|all");
+
     fn_oroot = getParam("--oroot");
-    sampling_rate = getDoubleParam("--sampling_rate");
-    significance_thr = getDoubleParam("--significance_thr");
-    signal_std_thr = getDoubleParam("--signal_std_thr");
+    if (!fn_oroot.empty() && fn_oroot.back() != '/' && fn_oroot.back() != '\\')
+        fn_oroot += "/";
 
-    if (checkParam("--protein_mask") && checkParam("--protein_radius"))
+    // Defaults for JSON I/O outputs
+    fn_output_characterize = fn_oroot + "characterize_output.json";
+    fn_output_analyze = fn_oroot + "analyze_output.json";
+
+    if (checkParam("--output_characterize"))
+        fn_output_characterize = getParam("--output_characterize");
+    if (checkParam("--output_analyze"))
+        fn_output_analyze = getParam("--output_analyze");
+
+    sampling_rate = 1.0;
+    if (exec_mode == "characterize" || exec_mode == "all")
+        sampling_rate = getDoubleParam("--sampling_rate");
+
+    if (exec_mode == "characterize" || exec_mode == "all")
     {
-        REPORT_ERROR(ERR_ARG_INCORRECT,"--protein_mask and --protein_radius are excluyent");
-    }
-    else if (checkParam("--protein_mask"))
-    {
-        fn_mask = getParam("--protein_mask");
-        proteinMaskProvided = true;
-    }
-    else
-    {
-        protein_radius = getDoubleParam("--protein_radius");
+        fn_mapPool_statistical = getParam("--inputReferencePool");
+        signal_std_thr = getDoubleParam("--signal_std_thr");
+
+        if (checkParam("--protein_mask") && checkParam("--protein_radius"))
+            REPORT_ERROR(ERR_ARG_INCORRECT,"--protein_mask and --protein_radius are excluyent");
+        else if (checkParam("--protein_mask"))
+        {
+            fn_mask = getParam("--protein_mask");
+            proteinMaskProvided = true;
+        }
+        else
+            protein_radius = getDoubleParam("--protein_radius");
     }
 
-    if (checkParam("--remove_dust_size"))
+    if (exec_mode == "analyze" || exec_mode == "all")
     {
-        remove_small_components = true;
-        remove_small_components_size = getIntParam("--remove_dust_size");
+        fn_mapPool = getParam("--inputTargetPool");
+        significance_thr = getDoubleParam("--significance_thr");
+
+        if (checkParam("--remove_dust_size"))
+        {
+            remove_small_components = true;
+            remove_small_components_size = getIntParam("--remove_dust_size");
+        }
+        else
+        {
+            remove_small_components = false;
+        }
     }
-     else
+
+    if (exec_mode == "analyze")
     {
-        remove_small_components = false;
+        if (!checkParam("--input_characterize"))
+            REPORT_ERROR(ERR_ARG_MISSING, "--input_characterize is required in --mode analyze");
+        fn_input_characterize = getParam("--input_characterize");
     }
+}
+
+void ProgStatisticalMap::defineParams()
+{
+    // Usage
+    addUsageLine("Statistical Maps characterizes the expected state of a specimen from a reference ensemble of cryo-EM reconstructions. A target map is then compared against this ");
+    addUsageLine("statistical model to identify significant density deviations and unexpected structural features. Optionally, statistically significant regions can be enhanced ");
+    addUsageLine("through map weighting to improve the visualization of weak signals.\n");
+    
+    addUsageLine("Statistical map pipeline owns three execution modes: characterize | analyze | all.");
+    addUsageLine("Mode characterize: analises a reference map pool and producia statistical characterization fo the enample to posteriorly characterize any target map against it.");
+    addUsageLine("Mode analyze: given a characterized reference pool (characterize mode output) it analyses a set of target maps to detect statiscally signifinicant regions. .");
+    addUsageLine("Mode all: runs characterize then analyze in one pass.\n");
+
+    // General parameters
+    addParamsLine("[--mode <mode=all>]                        : (general) Execution mode: characterize | analyze | all.");
+    addParamsLine("--oroot <oroot=\"\">                       : (general) Output root folder.");
+    addParamsLine("--sampling_rate <sampling_rate=1.0>        : (characterize/all) Sampling rate.");
+
+    // Characterize parameters
+    addParamsLine("--inputReferencePool <md=\"\">           : (characterize/all) Metadata map-pool for characterization.");
+    addParamsLine("[--output_characterize <fn=\"\">]          : (characterize) Output characterize JSON (default: <oroot>/characterize_output.json).");
+    addParamsLine("[--protein_radius <protein_radius=-1>]     : (characterize/all) ROI radius (A). Excluyent with --protein_mask.");
+    addParamsLine("[--protein_mask <protein_mask=\"\">]       : (characterize/all) ROI mask. Excluyent with --protein_radius.");
+    addParamsLine("[--signal_std_thr <signal_std_thr=1.6>]    : (characterize/all) Sigma threshold for signal.");
+
+    // Analyze parameters
+    addParamsLine("--inputTargetPool <md=\"\">              : (analyze/all) Metadata map-pool to analyze.");
+    addParamsLine("[--input_characterize <fn=\"\">]           : (analyze) Input characterize JSON.");
+    addParamsLine("[--output_analyze <fn=\"\">]               : (analyze/all) Output analyze JSON (default: <oroot>/analyze_output.json).");
+    addParamsLine("[--significance_thr <significance_thr=3>]  : (analyze/all) Z-score threshold.");
+    addParamsLine("[--remove_dust_size <remove_dust_size=5>]  : (analyze/all) Remove small components in different mask.");
 }
 
 void ProgStatisticalMap::show() const
 {
-    if (!verbose)
-        return;
+    if (!verbose) return;
+    std::cout << "\nExecution mode:\t" << exec_mode << std::endl;
 
     std::string maskMessage;
-
-
     if (proteinMaskProvided) 
     {
         maskMessage = "Input mask for ROI definition:\t" + fn_mask;
@@ -113,225 +306,138 @@ void ProgStatisticalMap::show() const
     }
 }
 
-void ProgStatisticalMap::defineParams()
+void ProgStatisticalMap::writeCharacterizeOutputJson()
 {
-	//Usage
-    addUsageLine("This algorithm computes a statistical map that characterize the input map pool for posterior comparison \
-                  to new map pool to characterize the likelyness of its densities.");
+    const bool hasSep = (!fn_oroot.empty() && (fn_oroot.back() == '/' || fn_oroot.back() == '\\'));
+    const FileName sep = hasSep ? "" : "/";
+    const FileName root = fn_oroot + sep;
 
-    //Parameters
-    addParamsLine("-i <i=\"\">                                : Input metadata containing volumes to analyze against the calculated statical map.");
-    addParamsLine("--input_mapPool <input_mapPool=\"\">       : Input metadata containing map pool for statistical map calculation.");
-    addParamsLine("--oroot <oroot=\"\">                       : Location for saving output.");
-    addParamsLine("--sampling_rate <sampling_rate=1.0>        : Sampling rate of the input of maps.");
-    addParamsLine("[--protein_radius <protein_radius=-1>]     : Protein radius (in Angstroms) defining a ROI for analysis. By default considers the whole volume. Excluyent with --protein_mask.");
-    addParamsLine("[--protein_mask <protein_mask=\"\">]       : Maks containing the ROI of the protein for analysis. Excluyent with --protein_radius.");
-    addParamsLine("[--significance_thr <significance_thr=3>]  : Z-score threshold to consider a region significantly different.");
-    addParamsLine("[--remove_dust_size <remove_dust_size=5>]  : Remove small components in the outlier detected regions. Usefull in very flexible and/or noisy domains. Expect less agressive more estable correction.");
-    addParamsLine("[--signal_std_thr <signal_std_thr=1.6>]    : Threshold number of sigma's (standard deviation) to consider voxels as signal. Modify if maps presents narrower/wider dynamic range.");
-}
+    const FileName fn_roi = root + "statsMap_ROI_mask.mrc";
+    const FileName fn_pos = root + "statsMap_positive_mask.mrc";
 
-void ProgStatisticalMap::writeStatisticalMap() 
-{
-    avgVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
-    avgVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
-    avgVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
-    avgVolume.write(fn_out_avg_map);
-
-    stdVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
-    stdVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
-    stdVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
-    stdVolume.write(fn_out_std_map);
-
-    #ifdef DEBUG_OUTPUT_FILES
-    std::cout << "    Statistical map saved at: " << fn_out_avg_map << " and " << fn_out_std_map<<std::endl;
-    #endif
-}
-
-void ProgStatisticalMap::writeMedianMap() 
-{
-    medianMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
-    medianMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
-    medianMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
-    medianMap.write(fn_out_median_map);
-
-    #ifdef DEBUG_OUTPUT_FILES
-    std::cout << "    Median map saved at: " << fn_out_median_map << std::endl;
-    #endif
-}
-
-void ProgStatisticalMap::writeMadMap() 
-{
-    MADMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
-    MADMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
-    MADMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
-    MADMap.write(fn_out_mad_map);
-
-    #ifdef DEBUG_OUTPUT_FILES
-    std::cout << "    MAD map saved at: " << fn_out_mad_map << std::endl;
-    #endif
-}
-
-void ProgStatisticalMap::writeZscoresMap(FileName fnIn)
-{
-    // ---- Basic sanity checks ----
-    if (fn_oroot.empty())
-        throw std::runtime_error("Output root directory 'fn_oroot' is empty.");
-
-    // ---- Extract base name (without path, without extension) ----
-    size_t lastSlashPos = fnIn.find_last_of("/\\");
-    if (lastSlashPos == FileName::npos) {
-        lastSlashPos = static_cast<size_t>(-1); // so lastSlashPos + 1 == 0
-    }
-
-    size_t lastDotPos = fnIn.find_last_of('.');
-    if (lastDotPos == FileName::npos || lastDotPos <= lastSlashPos) {
-        // No extension or dot is part of the path segment: treat whole filename as base
-        lastDotPos = fnIn.size();
-    }
-
-    FileName base = fnIn.substr(lastSlashPos + 1, lastDotPos - lastSlashPos - 1);
-
-    // ---- Build the output directory prefix with exactly one separator ----
-    const bool rootHasSep = (fn_oroot.back() == '/' || fn_oroot.back() == '\\');
-    const FileName sep = rootHasSep ? "" : FileName("/");
-
-    // ---- Try candidates until we find a free name ----
-    FileName fnOut;
-    for (int counter = 0;; ++counter) {
-        if (counter == 0) {
-            fnOut = fn_oroot + sep + base + "_Zscores.mrc";
-        } else {
-            fnOut = fn_oroot + sep + base + "_Zscores_" + std::to_string(counter) + ".mrc";
-        }
-
-        // If file does not exist, we can write to it
-        std::ifstream test(fnOut);
-        if (!test.good()) {
-            break;
-        }
-        // else keep looping and try the next suffix
-    }
-
-    // ---- Write output Z-scores volume ----
-    V_Zscores.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
-    V_Zscores.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
-    V_Zscores.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
-    V_Zscores.write(fnOut);
-
-    #ifdef DEBUG_OUTPUT_FILES
-    std::cout << "    Z-scores map saved at: " << fnOut << std::endl;
-    #endif
-}
-
-
-void ProgStatisticalMap::writeWeightedMap(FileName fnIn) 
-{
-    // Compose filename
-    size_t lastSlashPos = fnIn.find_last_of("/\\");
-    size_t lastDotPos = fnIn.find_last_of('.');
-
-    FileName newFileName = fnIn.substr(lastSlashPos + 1, lastDotPos - lastSlashPos - 1) + "_weighted.mrc";
-    FileName fnOut = fn_oroot + (fn_oroot.back() == '/' || fn_oroot.back() == '\\' ? "" : "/") + newFileName;
-
-    // Check if file already existes (the same pool map might contain to identical filenames
-    int counter = 1;
-    while (std::ifstream(fnOut)) 
-    {
-        fnOut = fn_oroot + (fn_oroot.back() == '/' || fn_oroot.back() == '\\' ? "" : "/") + fnIn.substr(fnIn.find_last_of("/\\") + 1, fnIn.find_last_of('.') - fnIn.find_last_of("/\\") - 1) + "_weighted_" + std::to_string(counter++) + ".mrc";
-    }
-
-    //Write output weighted volume
-    V.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
-    V.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
-    V.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
-    V.write(fnOut);
-}
-
-
-void ProgStatisticalMap::writeMask(FileName fnIn)
-{
-    // Compose filename base
-    size_t lastSlashPos = fnIn.find_last_of("/\\");
-    size_t lastDotPos   = fnIn.find_last_of('.');
-
-    const FileName baseName = fnIn.substr(
-        lastSlashPos == FileName::npos ? 0 : lastSlashPos + 1,
-        (lastDotPos == FileName::npos ? fnIn.size() : lastDotPos) -
-        (lastSlashPos == FileName::npos ? 0 : lastSlashPos + 1)
-    );
-
-    const bool rootHasSep = !fn_oroot.empty() &&
-                            (fn_oroot.back() == '/' || fn_oroot.back() == '\\');
-    const FileName rootPrefix = fn_oroot + (rootHasSep ? "" : "/");
-
-    // 1) Coincident Mask
-    FileName fn_out_coincident_mask = rootPrefix + baseName + "_coincidentMask.mrc";
-    {
-        int counter = 1;
-        while (std::ifstream(fn_out_coincident_mask))
-            fn_out_coincident_mask = rootPrefix + baseName + "_coincidentMask_" + std::to_string(counter++) + ".mrc";
-    }
-
-    // 2) Different Mask
-    FileName fn_out_different_mask = rootPrefix + baseName + "_differentMask.mrc";
-    {
-        int counter = 1;
-        while (std::ifstream(fn_out_different_mask))
-            fn_out_different_mask = rootPrefix + baseName + "_differentMask_" + std::to_string(counter++) + ".mrc";
-    }
-
-    // 2) Different Dilated Mask (different mask + background)
-    FileName fn_out_different_mask_dilated = rootPrefix + baseName + "_differentMask_dilated.mrc";
-    {
-        int counter = 1;
-        while (std::ifstream(fn_out_different_mask_dilated))
-            fn_out_different_mask_dilated = rootPrefix + baseName + "_differentMask_dilated_" + std::to_string(counter++) + ".mrc";
-    }
-
-    // Write header in output masks
     {
         Image<int> saveMask;
-        saveMask() = coincidentMask;
+        saveMask() = ROI_mask;
         saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
         saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
         saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
-        saveMask.write(fn_out_coincident_mask);
+        saveMask.write(fn_roi);
 
-        saveMask() = differentMask;
+        saveMask() = positiveMask;
         saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
         saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
         saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
-        saveMask.write(fn_out_different_mask);
-
-        saveMask() = differentMask_dilated;
-        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
-        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
-        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
-        saveMask.write(fn_out_different_mask_dilated);
+        saveMask.write(fn_pos);
     }
 
-    #ifdef DEBUG_OUTPUT_FILES
-    std::cout << "    Coincident mask saved at: " << fn_out_coincident_mask << std::endl;
-    std::cout << "    Different  mask saved at: " << fn_out_different_mask << std::endl;
-    #endif
+    const FileName outfn = fn_output_characterize;
+    std::ofstream ofs(outfn);
+    if (!ofs) REPORT_ERROR(ERR_IO_NOWRITE, ("Cannot write: " + outfn).c_str());
+
+    ofs << std::fixed << std::setprecision(6);
+    ofs << "{\n";
+    ofs << "  \"sampling_rate\": " << sampling_rate << ",\n";
+    ofs << "  \"Ndim\": " << Ndim << ",\n";
+    ofs << "  \"signal_std_thr\": " << signal_std_thr << ",\n";
+    ofs << "  \"proteinMaskProvided\": " << (proteinMaskProvided ? 1 : 0) << ",\n";
+    ofs << "  \"protein_radius\": " << protein_radius << ",\n";
+    ofs << "  \"fn_mask\": \"" << fn_mask << "\",\n";
+
+    // restore paths needed by analyze mode
+    ofs << "  \"fn_out_avg_map\": \"" << fn_out_avg_map << "\",\n";
+    ofs << "  \"fn_out_std_map\": \"" << fn_out_std_map << "\",\n";
+    ofs << "  \"fn_out_median_map\": \"" << fn_out_median_map << "\",\n";
+    ofs << "  \"fn_out_mad_map\": \"" << fn_out_mad_map << "\",\n";
+    ofs << "  \"fn_roi_mask\": \"" << fn_roi << "\",\n";
+    ofs << "  \"fn_positive_mask\": \"" << fn_pos << "\",\n";
+
+    ofs << "  \"FSCoh_thr\": " << fscoh.FSCoh_thr << ",\n";
+    ofs << "  \"FSCoh_resolution\": " << fscoh.FSCoh_res << ",\n";
+    ofs << "  \"indexThr\": " << fscoh.indexThr << ",\n";
+
+    ofs << "  \"FSCoh_values\": [";
+    bool first = true;
+    FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh)
+    {
+        if (!first) ofs << ", ";
+        ofs << DIRECT_MULTIDIM_ELEM(fscoh.FSCoh, n);
+        first = false;
+    }
+    ofs << "],\n";
+
+    ofs << "  \"FSCoh_freq_physical\": [";
+    first = true;
+    FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh_freq_physical)
+    {
+        if (!first) ofs << ", ";
+        const double v = DIRECT_MULTIDIM_ELEM(fscoh.FSCoh_freq_physical, n);
+        if (std::isnan(v)) ofs << "NaN";
+        else if (std::isinf(v)) ofs << (v > 0 ? "Infinity" : "-Infinity");
+        else ofs << v;
+        first = false;
+    }
+    ofs << "]\n"; // removed freqMap_values (3D)
+
+    ofs << "}\n";
 }
 
+void ProgStatisticalMap::loadCharacterizeInputJson()
+{
+    const std::string j = readAllText((std::string)fn_input_characterize);
+
+    sampling_rate = jsonDouble(j, "sampling_rate");
+    Ndim = (size_t)jsonInt(j, "Ndim");
+    signal_std_thr = jsonDouble(j, "signal_std_thr");
+    proteinMaskProvided = (jsonInt(j, "proteinMaskProvided") != 0);
+    protein_radius = jsonDouble(j, "protein_radius");
+
+    // restore reading of stored paths
+    fn_out_avg_map = jsonString(j, "fn_out_avg_map");
+    fn_out_std_map = jsonString(j, "fn_out_std_map");
+    fn_out_median_map = jsonString(j, "fn_out_median_map");
+    fn_out_mad_map = jsonString(j, "fn_out_mad_map");
+    const FileName fn_roi = jsonString(j, "fn_roi_mask");
+    const FileName fn_pos = jsonString(j, "fn_positive_mask");
+
+    avgVolume.read(fn_out_avg_map);
+    stdVolume.read(fn_out_std_map);
+    medianMap.read(fn_out_median_map);
+    MADMap.read(fn_out_mad_map);
+
+    {
+        Image<int> roiImg; roiImg.read(fn_roi); ROI_mask = roiImg();
+        Image<int> posImg; posImg.read(fn_pos); positiveMask = posImg();
+    }
+
+    fscoh.FSCoh_thr = jsonDouble(j, "FSCoh_thr");
+    fscoh.FSCoh_res = jsonDouble(j, "FSCoh_resolution");
+    fscoh.indexThr  = jsonDouble(j, "indexThr");
+
+    {
+        auto v = jsonDoubleArray(j, "FSCoh_values");
+        fscoh.FSCoh.initZeros(v.size());
+        size_t i = 0;
+        FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh)
+            DIRECT_MULTIDIM_ELEM(fscoh.FSCoh, n) = v[i++];
+    }
+    {
+        auto v = jsonDoubleArray(j, "FSCoh_freq_physical");
+        fscoh.FSCoh_freq_physical.initZeros(v.size());
+        size_t i = 0;
+        FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh_freq_physical)
+            DIRECT_MULTIDIM_ELEM(fscoh.FSCoh_freq_physical, n) = v[i++];
+    }
+
+    Xdim = XSIZE(avgVolume());
+    Ydim = YSIZE(avgVolume());
+    Zdim = ZSIZE(avgVolume());
+    dimInitialized = true;
+    useStoredCharacterizationMasks = true;
+}
 
 void ProgStatisticalMap::writeCalculatedParamsJson()
 {
-    // Write calculated parameters JSON (no debug traces)
-    // Attempt to get output directory from fn_oroot. Fall back to current directory if empty.
-    std::string outdir;
-    {
-        std::ostringstream oss;
-        oss << fn_oroot;
-        outdir = oss.str();
-    }
-    if (outdir.empty()) outdir = ".";
-
-    std::string outfn = outdir + "/calculatedParams.json";
-
+    const std::string outfn = (std::string)fn_output_analyze;
     std::ofstream ofs(outfn);
     if (ofs.is_open()) {
         ofs << std::fixed << std::setprecision(6);
@@ -340,6 +446,8 @@ void ProgStatisticalMap::writeCalculatedParamsJson()
         // Write FSCoh threshold and values
         ofs << "  \"FSCoh_thr\": " << fscoh.FSCoh_thr << ",\n";
         ofs << "  \"FSCoh_resolution\": " << fscoh.FSCoh_res << ",\n";
+        ofs << "  \"indexThr\": " << fscoh.indexThr << ",\n";
+
         ofs << "  \"FSCoh_values\": [";
         bool first = true;
         FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh)
@@ -350,7 +458,6 @@ void ProgStatisticalMap::writeCalculatedParamsJson()
         }
         ofs << "],\n";
 
-        // Write FSCoh frequency vector (stored in fscoh)
         ofs << "  \"FSCoh_freq_physical\": [";
         first = true;
         FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(fscoh.FSCoh_freq_physical)
@@ -400,20 +507,10 @@ void ProgStatisticalMap::writeCalculatedParamsJson()
 
 
 // Main method ===================================================================
-void ProgStatisticalMap::run()
+void ProgStatisticalMap::runCharacterizePhase()
 {
-	auto t1 = std::chrono::high_resolution_clock::now();
-    show();
-
     calculateFSCoh();
 
-    // ---
-    // Calculate statistical map
-    // ---
-    #ifdef VERBOSE_OUTPUT
-    std::cout << "\n---Analyzing input map pool for statistical characterization---" << std::endl;
-    #endif
-    
     mapPoolMD.read(fn_mapPool_statistical);
     Ndim = mapPoolMD.size();
     size_t volCounter = 0;
@@ -486,78 +583,88 @@ void ProgStatisticalMap::run()
     #ifdef VERBOSE_OUTPUT
     std::cout << "\nInput map pool statistically chracterized succesfully!!" << std::endl;
     #endif
+}
 
-    // ---
-    // Compare input maps against statistical map
-    // ---
-    #ifdef VERBOSE_OUTPUT
-    std::cout << "\n---Comparing input map pool against statistical map---" << std::endl;
-    #endif
+void ProgStatisticalMap::runAnalyzePhase()
+{
+    calculatedPOFs.clear();
+
+    // In analyze-only mode we load characterize JSON (without freqMap_values),
+    // so we need to regenerate freqMap once from the first target map.
+    const bool regenerateFreqMap = (exec_mode == "analyze");
+    bool freqMapReady = !regenerateFreqMap;
 
     mapPoolMD.read(fn_mapPool);
-
     for (const auto& row : mapPoolMD)
 	{
         row.getValue(MDL_IMAGE, fn_V);
-
-        #ifdef VERBOSE_OUTPUT
-        std::cout << "    Analyzing volume " << fn_V << " against statistical map" << std::endl;
-        #endif
-
-        V.clear();
+        V.clear(); 
         V.read(fn_V);
+
+        // Validate target map dimensions against characterize dimensions
+        if (XSIZE(V()) != Xdim || YSIZE(V()) != Ydim || ZSIZE(V()) != Zdim)
+        {
+            REPORT_ERROR(ERR_ARG_INCORRECT,
+                         formatString("Target map '%s' dimensions (%zu,%zu,%zu) do not match characterize dimensions (%zu,%zu,%zu).",
+                                      fn_V.c_str(),
+                                      XSIZE(V()), YSIZE(V()), ZSIZE(V()),
+                                      Xdim, Ydim, Zdim));
+        }
+
+        // Only for analyze-only mode
+        if (!freqMapReady)
+        {
+            regenerateFreqMapFromVolume(V, fscoh.freqMap);
+            freqMapReady = true;
+        }
 
         preprocessMap(fn_V);
 
         V_Zscores().initZeros(Zdim, Ydim, Xdim);
         coincidentMask.initZeros(Zdim, Ydim, Xdim);
         differentMask.initZeros(Zdim, Ydim, Xdim);
-        
+
         calculateZscoresMap();
         writeZscoresMap(fn_V);
 
         weightMap();
-        // store POF for this input map (fn_V) into calculatedPOFs
         calculatedPOFs.emplace_back(fn_V, partialOccupancyFactor);
         writeWeightedMap(fn_V);
         writeMask(fn_V);
-
-        #ifdef VERBOSE_OUTPUT
-        std::cout << std::endl;
-        #endif
     }
-
-    #ifdef VERBOSE_OUTPUT
-    std::cout << "Input maps succesfully analyzed!\n" << std::endl;
-    #endif
-
-    // Write the calculated parameters (FSCoh + per-map POFs) once after all maps processed
-    writeCalculatedParamsJson();
-
-    auto t2 = std::chrono::high_resolution_clock::now();
-    auto ms_int = std::chrono::duration_cast<std::chrono::milliseconds>(t2 - t1);
-
- 	std::cout << "Execution time: " << ms_int.count() << " ms" << std::endl;
 }
 
-
-// Core methods ===================================================================
-void ProgStatisticalMap::calculateFSCoh()
+void ProgStatisticalMap::run()
 {
-	// Initialize FSCoh detector
-    fscoh.fn_mapPool = fn_mapPool_statistical;
-    fscoh.fn_oroot = fn_oroot;
-    fscoh.sampling_rate = sampling_rate;
+    auto t1 = std::chrono::high_resolution_clock::now();
 
-	#ifdef VERBOSE_OUTPUT
-	std::cout << "\n---Calculate FSCoh---" << std::endl;
-	#endif
+    if (exec_mode == "analyze")
+        loadCharacterizeInputJson();
 
-	fscoh.run();
+    show();
 
-	#ifdef VERBOSE_OUTPUT
-	std::cout << "FSCoh caluclated successfully!" << std::endl;
-    #endif
+    if (exec_mode == "characterize")
+    {
+        runCharacterizePhase();
+        writeCharacterizeOutputJson();
+    }
+    else if (exec_mode == "analyze")
+    {
+        runAnalyzePhase();
+        writeCalculatedParamsJson();
+    }
+    else // all
+    {
+        runCharacterizePhase();
+        writeCharacterizeOutputJson();
+        runAnalyzePhase();
+        writeCalculatedParamsJson();
+    }
+
+    auto t2 = std::chrono::high_resolution_clock::now();
+    std::cout << "Execution time: "
+              << std::chrono::duration_cast<std::chrono::milliseconds>(t2 - t1).count()
+              << " ms" << std::endl;
 }
 
 void ProgStatisticalMap::preprocessMap(FileName fnIn)
@@ -585,25 +692,23 @@ void ProgStatisticalMap::preprocessMap(FileName fnIn)
     std::cout << "    Low-pass filtering applied up to frequency index: " << fscoh.indexThr << std::endl;
     #endif
 
-    // Create mask with only positive values (std>1 in protein radius)
+    // Create mask with only positive values
     double avg;
     double std;
     V().computeAvgStdev_within_binary_mask(ROI_mask, avg, std);
 
-    if (proteinMaskProvided) 
+    if (!useStoredCharacterizationMasks)
     {
-        positiveMask = ROI_mask;
-    } 
-    else 
-    {
-        positiveMask.initZeros(Zdim, Ydim, Xdim);
-
-        FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(V())
+        if (proteinMaskProvided)
         {
-            if (DIRECT_MULTIDIM_ELEM(V(), n) > 1 * std && DIRECT_MULTIDIM_ELEM(ROI_mask, n) > 0)
-            {
-                DIRECT_MULTIDIM_ELEM(positiveMask, n) = 1;
-            }
+            positiveMask = ROI_mask;
+        }
+        else
+        {
+            positiveMask.initZeros(Zdim, Ydim, Xdim);
+            FOR_ALL_DIRECT_ELEMENTS_IN_MULTIDIMARRAY(V())
+                if (DIRECT_MULTIDIM_ELEM(V(), n) > 1 * std && DIRECT_MULTIDIM_ELEM(ROI_mask, n) > 0)
+                    DIRECT_MULTIDIM_ELEM(positiveMask, n) = 1;
         }
     }
 
@@ -1251,4 +1356,187 @@ double ProgStatisticalMap::median(std::vector<double> v)
         // Even number of elements
         return (static_cast<double>(v[n / 2 - 1]) + static_cast<double>(v[n / 2])) / 2.0;
     }
+}
+
+void ProgStatisticalMap::writeStatisticalMap() 
+{
+    avgVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    avgVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    avgVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
+    avgVolume.write(fn_out_avg_map);
+
+    stdVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    stdVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    stdVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
+    stdVolume.write(fn_out_std_map);
+
+    #ifdef DEBUG_OUTPUT_FILES
+    std::cout << "    Statistical map saved at: " << fn_out_avg_map << " and " << fn_out_std_map << std::endl;
+    #endif
+}
+
+void ProgStatisticalMap::writeMedianMap() 
+{
+    medianMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    medianMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    medianMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
+    medianMap.write(fn_out_median_map);
+
+    #ifdef DEBUG_OUTPUT_FILES
+    std::cout << "    Median map saved at: " << fn_out_median_map << std::endl;
+    #endif
+}
+
+void ProgStatisticalMap::writeMadMap() 
+{
+    MADMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    MADMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    MADMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
+    MADMap.write(fn_out_mad_map);
+
+    #ifdef DEBUG_OUTPUT_FILES
+    std::cout << "    MAD map saved at: " << fn_out_mad_map << std::endl;
+    #endif
+}
+
+void ProgStatisticalMap::writeZscoresMap(FileName fnIn)
+{
+    if (fn_oroot.empty())
+        throw std::runtime_error("Output root directory 'fn_oroot' is empty.");
+
+    size_t lastSlashPos = fnIn.find_last_of("/\\");
+    if (lastSlashPos == FileName::npos)
+        lastSlashPos = static_cast<size_t>(-1);
+
+    size_t lastDotPos = fnIn.find_last_of('.');
+    if (lastDotPos == FileName::npos || lastDotPos <= lastSlashPos)
+        lastDotPos = fnIn.size();
+
+    FileName base = fnIn.substr(lastSlashPos + 1, lastDotPos - lastSlashPos - 1);
+
+    const bool rootHasSep = (fn_oroot.back() == '/' || fn_oroot.back() == '\\');
+    const FileName sep = rootHasSep ? "" : FileName("/");
+
+    FileName fnOut;
+    for (int counter = 0;; ++counter)
+    {
+        fnOut = (counter == 0)
+            ? (fn_oroot + sep + base + "_Zscores.mrc")
+            : (fn_oroot + sep + base + "_Zscores_" + std::to_string(counter) + ".mrc");
+
+        std::ifstream test(fnOut);
+        if (!test.good())
+            break;
+    }
+
+    V_Zscores.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    V_Zscores.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    V_Zscores.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
+    V_Zscores.write(fnOut);
+
+    #ifdef DEBUG_OUTPUT_FILES
+    std::cout << "    Z-scores map saved at: " << fnOut << std::endl;
+    #endif
+}
+
+void ProgStatisticalMap::writeWeightedMap(FileName fnIn) 
+{
+    size_t lastSlashPos = fnIn.find_last_of("/\\");
+    size_t lastDotPos = fnIn.find_last_of('.');
+
+    FileName newFileName = fnIn.substr(lastSlashPos + 1, lastDotPos - lastSlashPos - 1) + "_weighted.mrc";
+    FileName fnOut = fn_oroot + (fn_oroot.back() == '/' || fn_oroot.back() == '\\' ? "" : "/") + newFileName;
+
+    int counter = 1;
+    while (std::ifstream(fnOut)) 
+    {
+        fnOut = fn_oroot + (fn_oroot.back() == '/' || fn_oroot.back() == '\\' ? "" : "/")
+              + fnIn.substr(fnIn.find_last_of("/\\") + 1, fnIn.find_last_of('.') - fnIn.find_last_of("/\\") - 1)
+              + "_weighted_" + std::to_string(counter++) + ".mrc";
+    }
+
+    V.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+    V.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+    V.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
+    V.write(fnOut);
+}
+
+void ProgStatisticalMap::writeMask(FileName fnIn)
+{
+    size_t lastSlashPos = fnIn.find_last_of("/\\");
+    size_t lastDotPos   = fnIn.find_last_of('.');
+
+    const FileName baseName = fnIn.substr(
+        lastSlashPos == FileName::npos ? 0 : lastSlashPos + 1,
+        (lastDotPos == FileName::npos ? fnIn.size() : lastDotPos) -
+        (lastSlashPos == FileName::npos ? 0 : lastSlashPos + 1)
+    );
+
+    const bool rootHasSep = !fn_oroot.empty() &&
+                            (fn_oroot.back() == '/' || fn_oroot.back() == '\\');
+    const FileName rootPrefix = fn_oroot + (rootHasSep ? "" : "/");
+
+    FileName fn_out_coincident_mask = rootPrefix + baseName + "_coincidentMask.mrc";
+    {
+        int counter = 1;
+        while (std::ifstream(fn_out_coincident_mask))
+            fn_out_coincident_mask = rootPrefix + baseName + "_coincidentMask_" + std::to_string(counter++) + ".mrc";
+    }
+
+    FileName fn_out_different_mask = rootPrefix + baseName + "_differentMask.mrc";
+    {
+        int counter = 1;
+        while (std::ifstream(fn_out_different_mask))
+            fn_out_different_mask = rootPrefix + baseName + "_differentMask_" + std::to_string(counter++) + ".mrc";
+    }
+
+    FileName fn_out_different_mask_dilated = rootPrefix + baseName + "_differentMask_dilated.mrc";
+    {
+        int counter = 1;
+        while (std::ifstream(fn_out_different_mask_dilated))
+            fn_out_different_mask_dilated = rootPrefix + baseName + "_differentMask_dilated_" + std::to_string(counter++) + ".mrc";
+    }
+
+    {
+        Image<int> saveMask;
+        saveMask() = coincidentMask;
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
+        saveMask.write(fn_out_coincident_mask);
+
+        saveMask() = differentMask;
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
+        saveMask.write(fn_out_different_mask);
+
+        saveMask() = differentMask_dilated;
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
+        saveMask.write(fn_out_different_mask_dilated);
+    }
+
+    #ifdef DEBUG_OUTPUT_FILES
+    std::cout << "    Coincident mask saved at: " << fn_out_coincident_mask << std::endl;
+    std::cout << "    Different  mask saved at: " << fn_out_different_mask << std::endl;
+    #endif
+}
+
+void ProgStatisticalMap::calculateFSCoh()
+{
+    fscoh.fn_mapPool = fn_mapPool_statistical;
+    fscoh.fn_oroot = fn_oroot;
+    fscoh.sampling_rate = sampling_rate;
+
+    #ifdef VERBOSE_OUTPUT
+    std::cout << "\n---Calculate FSCoh---" << std::endl;
+    #endif
+
+    fscoh.run();
+
+    #ifdef VERBOSE_OUTPUT
+    std::cout << "FSCoh caluclated successfully!" << std::endl;
+    #endif
 }
