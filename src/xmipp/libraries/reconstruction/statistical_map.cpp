@@ -341,8 +341,10 @@ void ProgStatisticalMap::writeCharacterizeOutputJson()
     ofs << "  \"Ndim\": " << Ndim << ",\n";
     ofs << "  \"signal_std_thr\": " << signal_std_thr << ",\n";
     ofs << "  \"proteinMaskProvided\": " << (proteinMaskProvided ? 1 : 0) << ",\n";
-    ofs << "  \"protein_radius\": " << protein_radius << ",\n";
-    ofs << "  \"fn_mask\": \"" << fn_mask << "\",\n";
+    if (proteinMaskProvided)
+        ofs << "  \"fn_mask\": \"" << fn_mask << "\",\n";
+    else
+        ofs << "  \"protein_radius\": " << protein_radius << ",\n";
 
     // restore paths needed by analyze mode
     ofs << "  \"fn_out_avg_map\": \"" << fn_out_avg_map << "\",\n";
@@ -390,7 +392,17 @@ void ProgStatisticalMap::loadCharacterizeInputJson()
     Ndim = (size_t)jsonInt(j, "Ndim");
     signal_std_thr = jsonDouble(j, "signal_std_thr");
     proteinMaskProvided = (jsonInt(j, "proteinMaskProvided") != 0);
-    protein_radius = jsonDouble(j, "protein_radius");
+
+    if (proteinMaskProvided)
+    {
+        fn_mask = jsonHasKey(j, "fn_mask") ? jsonString(j, "fn_mask") : "";
+        protein_radius = -1.0;
+    }
+    else
+    {
+        protein_radius = jsonHasKey(j, "protein_radius") ? jsonDouble(j, "protein_radius") : -1.0;
+        fn_mask = "";
+    }
 
     // restore reading of stored paths
     fn_out_avg_map = jsonString(j, "fn_out_avg_map");
@@ -542,7 +554,7 @@ void ProgStatisticalMap::runCharacterizePhase()
             // Generate side info
             generateSideInfo();
 
-            #ifdef DEBUG_DIM
+            #ifdef DEBUG
             std::cout 
             << "Xdim: " << Xdim << std::endl
             << "Ydim: " << Ydim << std::endl
@@ -678,7 +690,7 @@ void ProgStatisticalMap::run()
 
 void ProgStatisticalMap::preprocessMap(FileName fnIn)
 {
-    #ifdef DEBUG_PREPROCESS
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Preprocessing input map..." << std::endl;
     #endif
 
@@ -697,7 +709,7 @@ void ProgStatisticalMap::preprocessMap(FileName fnIn)
 
     ft.inverseFourierTransform();
 
-    #ifdef DEBUG_PREPROCESS
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Low-pass filtering applied up to frequency index: " << fscoh.indexThr << std::endl;
     #endif
 
@@ -724,7 +736,7 @@ void ProgStatisticalMap::preprocessMap(FileName fnIn)
     // Normalize map on positive densities dividing by std
     V().computeAvgStdev_within_binary_mask(positiveMask, avg, std);
 
-    #ifdef DEBUG_PREPROCESS  
+    #ifdef VERBOSE_OUTPUT  
     std::cout << "    Normalizing map by stdev value of positive densities: " << std << std::endl;
     #endif
 
@@ -786,7 +798,7 @@ void ProgStatisticalMap::processStaticalMap()
 
 void ProgStatisticalMap::computeMedianMap()
 { 
-    #ifdef DEBUG_STATISTICAL_MAP
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Calculating median map..." << std::endl;
     #endif
 
@@ -817,7 +829,7 @@ void ProgStatisticalMap::computeMedianMap()
 
 void ProgStatisticalMap::computemMADMap()
 { 
-    #ifdef DEBUG_STATISTICAL_MAP
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Calculating MAD map..." << std::endl;
     #endif
 
@@ -849,7 +861,7 @@ void ProgStatisticalMap::computemMADMap()
 
 void ProgStatisticalMap::computeStatisticalMaps()
 {
-    #ifdef DEBUG_STATISTICAL_MAP
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Computing statisical map..." << std::endl;
     #endif
 
@@ -905,7 +917,7 @@ void ProgStatisticalMap::computeStatisticalMaps()
 
 void ProgStatisticalMap::calculateZscoresMap()
 {
-    #ifdef DEBUG_STATISTICAL_MAP
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Calculating Zscore MAD map..." << std::endl;
     #endif
 
@@ -915,7 +927,7 @@ void ProgStatisticalMap::calculateZscoresMap()
     (void)foo; // intentionally unused; only average(MAD) is used
     mapMAD = mapMAD * 1.4826; // Scale MAD to estimate sigma under normality
 
-    #ifdef DEBUG_STATISTICAL_MAP
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Global MAD value: " << mapMAD << std::endl;
     #endif
 
@@ -933,7 +945,7 @@ void ProgStatisticalMap::calculateZscoresMap()
     }
 
     // Calculate different mask
-    #ifdef DEBUG_STATISTICAL_MAP
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Calculating different mask..." << std::endl;
     #endif
 
@@ -979,7 +991,7 @@ void ProgStatisticalMap::calculateZscoresMap()
     // }
 
     // Calculate coincident mask
-    #ifdef DEBUG_STATISTICAL_MAP
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Calculating coincident mask..." << std::endl;
     #endif
 
@@ -1009,7 +1021,7 @@ void ProgStatisticalMap::calculateZscoresMap()
         }
     }
 
-    #ifdef DEBUG_STATISTICAL_MAP
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Zscore MAD map calculated successfully!" << std::endl;
     #endif
 }
@@ -1017,7 +1029,7 @@ void ProgStatisticalMap::calculateZscoresMap()
 
 void ProgStatisticalMap::weightMap()
 {
-    #ifdef DEBUG_WEIGHT_MAP
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Calculating POF (comparing P95 in each region)..." << std::endl;
     #endif
 
@@ -1114,7 +1126,7 @@ void ProgStatisticalMap::weightMap()
     const size_t nD = valsDifferent.size();
     const size_t nB = valsBackground.size();
     
-    #ifdef DEBUG_WEIGHT_MAP
+    #ifdef VERBOSE_OUTPUT
     std::cout << "        ROI sizes: coincident=" << nC << ", different=" << nD << ", background=" << nB << std::endl;
     #endif
 
@@ -1146,7 +1158,7 @@ void ProgStatisticalMap::weightMap()
     }
     const double rawPOF = (S_diff-S_background) / (S_coinc-S_background);
 
-    #ifdef DEBUG_WEIGHT_MAP
+    #ifdef VERBOSE_OUTPUT
     std::cout << "        p" << int(Q*100) << " coincident --------------------> " << S_coinc << std::endl;
     std::cout << "        p" << int(Q*100) << " different  --------------------> " << S_diff  << std::endl;
     std::cout << "        p" << int(Q*100) << " background --------------------> " << S_background  << std::endl;
@@ -1156,7 +1168,7 @@ void ProgStatisticalMap::weightMap()
     // 5) Bootstrap
     const size_t N_BOOT = std::min({N_BOOT_DEFAULT, nC, nD, nB});
 
-    #ifdef DEBUG_WEIGHT_MAP
+    #ifdef VERBOSE_OUTPUT
     std::cout << "        Bootstrap: N=" << N_BOOT << " iters=" << BOOTSTRAP_ITERS << std::endl;
     #endif
 
@@ -1217,7 +1229,7 @@ void ProgStatisticalMap::weightMap()
     const double pofMin    = p_boot(0);
     const double pofMax    = p_boot(1.0);
 
-    #ifdef DEBUG_WEIGHT_MAP
+    #ifdef VERBOSE_OUTPUT
     std::cout << "        Bootstrap POF median --------------------> " << pofMedian << std::endl;
     std::cout << "        Bootstrap POF absolute interval [" << pofMin << ", " << pofMax << "]" << std::endl;
     std::cout << "        Bootstrap POF confidence interval [" << pofLo << ", " << pofHi << "]" << std::endl;
@@ -1379,7 +1391,7 @@ void ProgStatisticalMap::writeStatisticalMap()
     stdVolume.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     stdVolume.write(fn_out_std_map);
 
-    #ifdef DEBUG_OUTPUT_FILES
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Statistical map saved at: " << fn_out_avg_map << " and " << fn_out_std_map << std::endl;
     #endif
 }
@@ -1391,7 +1403,7 @@ void ProgStatisticalMap::writeMedianMap()
     medianMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     medianMap.write(fn_out_median_map);
 
-    #ifdef DEBUG_OUTPUT_FILES
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Median map saved at: " << fn_out_median_map << std::endl;
     #endif
 }
@@ -1403,7 +1415,7 @@ void ProgStatisticalMap::writeMadMap()
     MADMap.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     MADMap.write(fn_out_mad_map);
 
-    #ifdef DEBUG_OUTPUT_FILES
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    MAD map saved at: " << fn_out_mad_map << std::endl;
     #endif
 }
@@ -1443,7 +1455,7 @@ void ProgStatisticalMap::writeZscoresMap(FileName fnIn)
     V_Zscores.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
     V_Zscores.write(fnOut);
 
-    #ifdef DEBUG_OUTPUT_FILES
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Z-scores map saved at: " << fnOut << std::endl;
     #endif
 }
@@ -1527,7 +1539,7 @@ void ProgStatisticalMap::writeMask(FileName fnIn)
         saveMask.write(fn_out_different_mask_dilated);
     }
 
-    #ifdef DEBUG_OUTPUT_FILES
+    #ifdef VERBOSE_OUTPUT
     std::cout << "    Coincident mask saved at: " << fn_out_coincident_mask << std::endl;
     std::cout << "    Different  mask saved at: " << fn_out_different_mask << std::endl;
     #endif

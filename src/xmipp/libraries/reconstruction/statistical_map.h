@@ -35,11 +35,7 @@
 #include <utility>
 
 #define VERBOSE_OUTPUT
-// #define DEBUG_DIM
-// #define DEBUG_FREQUENCY_MAP
-#define DEBUG_PREPROCESS
-#define DEBUG_STATISTICAL_MAP
-#define DEBUG_WEIGHT_MAP
+// #define DEBUG
 #define DEBUG_OUTPUT_FILES
 
 /**@defgroup ProgStatisticalMap Calculates statistical map
