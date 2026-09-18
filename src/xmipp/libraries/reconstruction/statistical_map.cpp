@@ -255,17 +255,17 @@ void ProgStatisticalMap::defineParams()
     // General parameters
     addParamsLine("[--mode <mode=all>]                        : (general) Execution mode: characterize | analyze | all.");
     addParamsLine("--oroot <oroot=\"\">                       : (general) Output root folder.");
-    addParamsLine("--sampling_rate <sampling_rate=1.0>        : (characterize/all) Sampling rate.");
+    addParamsLine("[--sampling_rate <sampling_rate=1.0>]      : (characterize/all) Sampling rate.");
 
     // Characterize parameters
-    addParamsLine("--inputReferencePool <md=\"\">           : (characterize/all) Metadata map-pool for characterization.");
+    addParamsLine("[--inputReferencePool <md=\"\">]           : (characterize/all) Metadata map-pool for characterization.");
     addParamsLine("[--output_characterize <fn=\"\">]          : (characterize) Output characterize JSON (default: <oroot>/characterize_output.json).");
     addParamsLine("[--protein_radius <protein_radius=-1>]     : (characterize/all) ROI radius (A). Excluyent with --protein_mask.");
     addParamsLine("[--protein_mask <protein_mask=\"\">]       : (characterize/all) ROI mask. Excluyent with --protein_radius.");
     addParamsLine("[--signal_std_thr <signal_std_thr=1.6>]    : (characterize/all) Sigma threshold for signal.");
 
     // Analyze parameters
-    addParamsLine("--inputTargetPool <md=\"\">              : (analyze/all) Metadata map-pool to analyze.");
+    addParamsLine("[--inputTargetPool <md=\"\">]              : (analyze/all) Metadata map-pool to analyze.");
     addParamsLine("[--input_characterize <fn=\"\">]           : (analyze) Input characterize JSON.");
     addParamsLine("[--output_analyze <fn=\"\">]               : (analyze/all) Output analyze JSON (default: <oroot>/analyze_output.json).");
     addParamsLine("[--significance_thr <significance_thr=3>]  : (analyze/all) Z-score threshold.");
@@ -312,8 +312,8 @@ void ProgStatisticalMap::writeCharacterizeOutputJson()
     const FileName sep = hasSep ? "" : "/";
     const FileName root = fn_oroot + sep;
 
-    const FileName fn_roi = root + "statsMap_ROI_mask.mrc";
-    const FileName fn_pos = root + "statsMap_positive_mask.mrc";
+    const FileName fn_roi  = root + "statsMap_ROI_mask.mrc";
+    const FileName fn_freq = root + "statsMap_freqMap.mrc";
 
     {
         Image<int> saveMask;
@@ -323,18 +323,19 @@ void ProgStatisticalMap::writeCharacterizeOutputJson()
         saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
         saveMask.write(fn_roi);
 
-        saveMask() = positiveMask;
-        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
-        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
-        saveMask.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
-        saveMask.write(fn_pos);
+        Image<double> saveFreq;
+        saveFreq() = fscoh.freqMap;
+        saveFreq.MDMainHeader.setValue(MDL_SAMPLINGRATE_X, sampling_rate);
+        saveFreq.MDMainHeader.setValue(MDL_SAMPLINGRATE_Y, sampling_rate);
+        saveFreq.MDMainHeader.setValue(MDL_SAMPLINGRATE_Z, sampling_rate);
+        saveFreq.write(fn_freq);
     }
 
     const FileName outfn = fn_output_characterize;
     std::ofstream ofs(outfn);
     if (!ofs) REPORT_ERROR(ERR_IO_NOWRITE, ("Cannot write: " + outfn).c_str());
 
-    ofs << std::fixed << std::setprecision(6);
+    ofs << std::setprecision(17);
     ofs << "{\n";
     ofs << "  \"sampling_rate\": " << sampling_rate << ",\n";
     ofs << "  \"Ndim\": " << Ndim << ",\n";
@@ -349,7 +350,7 @@ void ProgStatisticalMap::writeCharacterizeOutputJson()
     ofs << "  \"fn_out_median_map\": \"" << fn_out_median_map << "\",\n";
     ofs << "  \"fn_out_mad_map\": \"" << fn_out_mad_map << "\",\n";
     ofs << "  \"fn_roi_mask\": \"" << fn_roi << "\",\n";
-    ofs << "  \"fn_positive_mask\": \"" << fn_pos << "\",\n";
+    ofs << "  \"fn_freq_map\": \"" << fn_freq << "\",\n";
 
     ofs << "  \"FSCoh_thr\": " << fscoh.FSCoh_thr << ",\n";
     ofs << "  \"FSCoh_resolution\": " << fscoh.FSCoh_res << ",\n";
@@ -397,7 +398,6 @@ void ProgStatisticalMap::loadCharacterizeInputJson()
     fn_out_median_map = jsonString(j, "fn_out_median_map");
     fn_out_mad_map = jsonString(j, "fn_out_mad_map");
     const FileName fn_roi = jsonString(j, "fn_roi_mask");
-    const FileName fn_pos = jsonString(j, "fn_positive_mask");
 
     avgVolume.read(fn_out_avg_map);
     stdVolume.read(fn_out_std_map);
@@ -406,9 +406,17 @@ void ProgStatisticalMap::loadCharacterizeInputJson()
 
     {
         Image<int> roiImg; roiImg.read(fn_roi); ROI_mask = roiImg();
-        Image<int> posImg; posImg.read(fn_pos); positiveMask = posImg();
     }
 
+    if (jsonHasKey(j, "fn_freq_map"))
+    {
+        const FileName fn_freq = jsonString(j, "fn_freq_map");
+        Image<double> freqImg;
+        freqImg.read(fn_freq);
+        fscoh.freqMap = freqImg();
+    }
+
+    // RESTORED: needed so analyze does not run with indexThr=0
     fscoh.FSCoh_thr = jsonDouble(j, "FSCoh_thr");
     fscoh.FSCoh_res = jsonDouble(j, "FSCoh_resolution");
     fscoh.indexThr  = jsonDouble(j, "indexThr");
@@ -432,7 +440,10 @@ void ProgStatisticalMap::loadCharacterizeInputJson()
     Ydim = YSIZE(avgVolume());
     Zdim = ZSIZE(avgVolume());
     dimInitialized = true;
-    useStoredCharacterizationMasks = true;
+
+    // Keep legacy behavior consistent with mode=all:
+    // recompute positiveMask per target map in preprocessMap().
+    useStoredCharacterizationMasks = false;
 }
 
 void ProgStatisticalMap::writeCalculatedParamsJson()
@@ -440,7 +451,7 @@ void ProgStatisticalMap::writeCalculatedParamsJson()
     const std::string outfn = (std::string)fn_output_analyze;
     std::ofstream ofs(outfn);
     if (ofs.is_open()) {
-        ofs << std::fixed << std::setprecision(6);
+        ofs << std::setprecision(17);
         ofs << "{\n";
 
         // Write FSCoh threshold and values
@@ -589,10 +600,8 @@ void ProgStatisticalMap::runAnalyzePhase()
 {
     calculatedPOFs.clear();
 
-    // In analyze-only mode we load characterize JSON (without freqMap_values),
-    // so we need to regenerate freqMap once from the first target map.
-    const bool regenerateFreqMap = (exec_mode == "analyze");
-    bool freqMapReady = !regenerateFreqMap;
+    const bool analyzeOnly = (exec_mode == "analyze");
+    bool freqMapReady = (XSIZE(fscoh.freqMap) > 0 && YSIZE(fscoh.freqMap) > 0 && ZSIZE(fscoh.freqMap) > 0);
 
     mapPoolMD.read(fn_mapPool);
     for (const auto& row : mapPoolMD)
