@@ -23,7 +23,7 @@
  *  e-mail address 'xmipp@cnb.csic.es'
  ***************************************************************************/
 
-#include <reconstruction/statistical_map.h>
+#include <reconstruction/astex-faro.h>
 
 int main(int argc, char **argv)
 {

@@ -23,7 +23,7 @@
  *  e-mail address 'xmipp@cnb.csic.es'
  ***************************************************************************/
 
- #include "statistical_map.h"
+ #include "astex-faro.h"
  #include "core/metadata_extension.h"
  #include "core/multidim_array.h"
  #include "core/xmipp_fftw.h"
