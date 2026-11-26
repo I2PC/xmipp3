@@ -202,11 +202,11 @@ void ProgStatisticalMap::readParams()
 
     if (exec_mode == "characterize" || exec_mode == "all")
     {
-        fn_mapPool_statistical = getParam("--inputReferencePool");
+        fn_mapPool_statistical = getParam("--input_reference_pool");
         signal_std_thr = getDoubleParam("--signal_std_thr");
 
         if (checkParam("--protein_mask") && checkParam("--protein_radius"))
-            REPORT_ERROR(ERR_ARG_INCORRECT,"--protein_mask and --protein_radius are excluyent");
+            REPORT_ERROR(ERR_ARG_INCORRECT,"--protein_mask and --protein_radius are Mutually exclusive");
         else if (checkParam("--protein_mask"))
         {
             fn_mask = getParam("--protein_mask");
@@ -218,7 +218,7 @@ void ProgStatisticalMap::readParams()
 
     if (exec_mode == "analyze" || exec_mode == "all")
     {
-        fn_mapPool = getParam("--inputTargetPool");
+        fn_mapPool = getParam("--input_target_pool");
         significance_thr = getDoubleParam("--significance_thr");
 
         if (checkParam("--remove_dust_size"))
@@ -255,21 +255,23 @@ void ProgStatisticalMap::defineParams()
     // General parameters
     addParamsLine("[--mode <mode=all>]                        : (general) Execution mode: characterize | analyze | all.");
     addParamsLine("--oroot <oroot=\"\">                       : (general) Output root folder.");
-    addParamsLine("[--sampling_rate <sampling_rate=1.0>]      : (characterize/all) Sampling rate.");
+    addParamsLine("[--sampling_rate <sampling_rate=1.0>]      : (characterize/all) Sampling rate (A/px).");
 
     // Characterize parameters
-    addParamsLine("[--inputReferencePool <md=\"\">]           : (characterize/all) Metadata map-pool for characterization.");
-    addParamsLine("[--output_characterize <fn=\"\">]          : (characterize) Output characterize JSON (default: <oroot>/characterize_output.json).");
-    addParamsLine("[--protein_radius <protein_radius=-1>]     : (characterize/all) ROI radius (A). Excluyent with --protein_mask.");
-    addParamsLine("[--protein_mask <protein_mask=\"\">]       : (characterize/all) ROI mask. Excluyent with --protein_radius.");
-    addParamsLine("[--signal_std_thr <signal_std_thr=1.6>]    : (characterize/all) Sigma threshold for signal.");
+    addParamsLine("[--input_reference_pool <md=\"\">]         : (characterize/all) Metadata map-pool for characterization. This collection of maps defines the reference ensemble for statistical analysis.");
+    addParamsLine("[--output_characterize <fn=\"\">]          : (characterize) Output characterize JSON (default: <oroot>/characterize_output.json). Output metadata containing characterization results for the reference ensemble.");
+    addParamsLine("[--protein_radius <protein_radius=-1>]     : (characterize/all) ROI radius (A). Mutually exclusive with --protein_mask. Delimits the region of interest for statistical analysis.");
+    addParamsLine("[--protein_mask <protein_mask=\"\">]       : (characterize/all) ROI mask. Mutually exclusive with --protein_radius. Delimits the region of interest for statistical analysis.");
+    addParamsLine("[--signal_std_thr <signal_std_thr=1.6>]    : (characterize/all) Number of standard deviations threshold for signal consideration. Defines the threshold for considering a voxel as signal within the ROI. Voxels with values above this threshold are considered for statistical analysis.");
 
     // Analyze parameters
-    addParamsLine("[--inputTargetPool <md=\"\">]              : (analyze/all) Metadata map-pool to analyze.");
-    addParamsLine("[--input_characterize <fn=\"\">]           : (analyze) Input characterize JSON.");
-    addParamsLine("[--output_analyze <fn=\"\">]               : (analyze/all) Output analyze JSON (default: <oroot>/analyze_output.json).");
-    addParamsLine("[--significance_thr <significance_thr=3>]  : (analyze/all) Z-score threshold.");
-    addParamsLine("[--remove_dust_size <remove_dust_size=5>]  : (analyze/all) Remove small components in different mask.");
+    addParamsLine("[--input_target_pool <md=\"\">]             : (analyze/all) Metadata map-pool to analyze (or single map as path). This collection of maps will be compared against the characterized reference ensemble to identify statistically significant deviations.");
+    // processDefaultComment("-i","-i <input_file>");
+    // addParamsLine("alias --input_target_pool;");
+    addParamsLine("[--input_characterize <fn=\"\">]           : (analyze) Input characterize JSON. Metadata containing characterization results for the reference ensemble. Required in analyze mode.");
+    addParamsLine("[--output_analyze <fn=\"\">]               : (analyze/all) Output analyze JSON (default: <oroot>/analyze_output.json). Output metadata containing analysis results for the target maps.");
+    addParamsLine("[--significance_thr <significance_thr=3>]  : (analyze/all) Z-score threshold. Defines the threshold for considering a voxel as statistically significant in the analysis of target maps.");
+    addParamsLine("[--remove_dust_size <remove_dust_size=5>]  : (analyze/all) Remove small components in different mask. If specified, small densities (dust) detected as significant deviations with size below this threshold will be removed. If not specified, no removal of small components will be performed.");
 }
 
 void ProgStatisticalMap::show() const
@@ -604,7 +606,7 @@ void ProgStatisticalMap::runCharacterizePhase()
     writeStatisticalMap();
 
     #ifdef VERBOSE_OUTPUT
-    std::cout << "\nInput map pool statistically chracterized succesfully!!" << std::endl;
+    std::cout << "\nInput map pool statistically characterized succesfully!!" << std::endl;
     #endif
 }
 
