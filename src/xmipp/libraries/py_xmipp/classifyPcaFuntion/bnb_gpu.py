@@ -309,7 +309,7 @@ class BnBgpu(Split):
         fill_to_final = False       # relleno por población (duplica clases): desactivado. Los huecos se
                                     # completan con clases basura
         min_child = 100             # mínimo de partículas por clase hija en ese relleno
-        split_max_sim = 0.90        # un split solo se acepta si la similitud entre sus hijas es menor que esto
+        split_max_sim = 0.93        # un split solo se acepta si la similitud entre sus hijas es menor que esto
                                     # (misma medida que el cluster; None = sin filtro)
  
         is_split_iter = 2 <= iter < iterSplit and (iter - 2) % split_every == 0
