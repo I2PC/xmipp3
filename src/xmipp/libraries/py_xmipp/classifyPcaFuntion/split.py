@@ -26,6 +26,7 @@ import torch
 class Split:
     
     verbose = True      # imprime diagnóstico de splits, clases basura y merges
+    cluster_lowpass = 20.0   # Å: paso bajo con el que se comparan averages (cluster y filtro de splits)
     split_dims = 100    # nº de componentes PCA (las primeras) usadas para decidir y hacer splits.
                         # Asume cvecs ordenado por autovalor decreciente.
  
@@ -51,7 +52,7 @@ class Split:
     # ------------------------------------------------------------------
     @torch.no_grad()
     def flag_junk_particles(self, dist, proj, ref_mask=None,
-                            k_dist=3.5, max_frac=0.15, k_norm=4.0):
+                            k_dist=3.5, max_frac=0.15, k_norm=4.0, top_frac=None):
         """
         dist: (B,) distancia (matching normalizado) al mejor average.
         proj: (B,D) proyección PCA SIN normalizar de la partícula.
@@ -64,6 +65,9 @@ class Split:
           - la energía de su proyección es anómala por arriba o por abajo
             (hielo, carbono, agregados, partículas vacías). El matching
             normalizado ignora la energía, por eso se mira aparte.
+ 
+        Si top_frac no es None (modo relleno de huecos) no se usa umbral estadístico: se toman
+        las top_frac peores partículas por distancia (más las anomalías de energía).
         """
         dist = torch.nan_to_num(dist.float(), nan=1e9, posinf=1e9)
         norm = proj.float().norm(dim=1).clamp_min(1e-8)
@@ -74,9 +78,12 @@ class Split:
  
         med = d_ref.median()
         mad = 1.4826 * (d_ref - med).abs().median() + 1e-8
-        thr = med + k_dist * mad
-        if max_frac is not None:
-            thr = torch.maximum(thr, torch.quantile(d_ref, 1.0 - max_frac))
+        if top_frac is not None:
+            thr = torch.quantile(d_ref, 1.0 - top_frac)
+        else:
+            thr = med + k_dist * mad
+            if max_frac is not None:
+                thr = torch.maximum(thr, torch.quantile(d_ref, 1.0 - max_frac))
  
         junk = dist >= thr
         junk |= self.robust_outliers(norm.log(), k=k_norm, side="both")
@@ -145,6 +152,32 @@ class Split:
         avg = avg * self.create_circular_mask(avg)
         sizes = torch.tensor([g.shape[0] for g in groups], device=avg.device)
         return avg, sizes
+ 
+    @torch.no_grad()
+    def split_children_similarity(self, items, sampling, lowpass=None):
+        """
+        items: lista de (imágenes (n,H,W), labels (n,) con 0/1) de cada split propuesto.
+        Devuelve (len(items),) con la similitud entre las dos hijas, calculada con la MISMA medida que usa el
+        cluster de averages (correlación polar, invariante a giro y shift). Si dos hijas son casi iguales con esa
+        medida, el cluster las volverá a juntar, así que el split no aporta nada.
+        """
+        # Ajusta la ruta al fichero donde guardes TwoDClassAverageClusterer
+        from xmippPyModules.classifyPcaFuntion.class_clustering import Clusterer
+ 
+        if lowpass is None:
+            lowpass = self.cluster_lowpass
+        avgs = []
+        for imgs, labels in items:
+            avgs.append(imgs[labels == 0].mean(dim=0))
+            avgs.append(imgs[labels == 1].mean(dim=0))
+        avgs = torch.stack(avgs)
+ 
+        clusterer = Clusterer(threshold=0.93, device=avgs.device,
+                                              apix=sampling, lowpass=lowpass)
+        clusterer.fit(avgs)
+        sim = torch.as_tensor(clusterer.similarity_)
+        idx = torch.arange(len(items))
+        return sim[2 * idx, 2 * idx + 1]
  
     @torch.no_grad()
     def _averages_from_groups(self, groups, sampling):

@@ -302,11 +302,15 @@ class BnBgpu(Split):
  
         # ---- parámetros de la estrategia ----
         junk_iters = (3, st[3])     # iteraciones en las que se marcan partículas malas
-        junk_max_frac = 0.06        # tope de clases basura (fracción de final_classes)
+        junk_max_frac = None        # tope de clases basura (fracción de final_classes); None = sin tope
+        junk_class_size = 100       # partículas que se buscan por clase basura al rellenar huecos
+        junk_top_max = 0.35         # fracción máxima del subconjunto que se puede extraer como peores partículas
         pool_cap = 20000            # máximo de partículas malas que se guardan en GPU
-        fill_to_final = True        # en at_fill, tras cluster y basura, rellenar hasta final_classes dividiendo
-                                    # las clases más pobladas
+        fill_to_final = False       # relleno por población (duplica clases): desactivado. Los huecos se
+                                    # completan con clases basura
         min_child = 100             # mínimo de partículas por clase hija en ese relleno
+        split_max_sim = 0.90        # un split solo se acepta si la similitud entre sus hijas es menor que esto
+                                    # (misma medida que el cluster; None = sin filtro)
  
         is_split_iter = 2 <= iter < iterSplit and (iter - 2) % split_every == 0
         fill_iter = max(i for i in range(2, iterSplit) if (i - 2) % split_every == 0)   # última con huecos
@@ -325,6 +329,19 @@ class BnBgpu(Split):
         use_junk = junk_iters[0] <= iter < junk_iters[1]
  
         pool_imgs, pool_proj, pool_n, n_flag = [], [], 0, 0
+ 
+        # ---- cuántas "peores partículas" extraer en esta iteración ----
+        # En fill_iter hay que llenar TODOS los huecos con clases basura (los de ahora más los que libere el
+        # cluster, que se estiman con lo fusionado en la iteración anterior). En las siguientes, mantener pobladas
+        # las clases basura que ya existen. Se toma la fracción de peores partículas que hace falta, sin umbral.
+        top_frac = None
+        if use_junk:
+            if iter == fill_iter:
+                holes_est = max(0, final_classes - classes) + int(getattr(self, 'last_merged', 0))
+            else:
+                holes_est = int(prev_junk.sum())
+            if holes_est > 0:
+                top_frac = min(junk_top_max, 1.2 * holes_est * junk_class_size / nExp)
  
         total_slots = classes + split
         newCL = [[] for i in range(total_slots)]
@@ -367,7 +384,7 @@ class BnBgpu(Split):
             # ---------- partículas malas ----------
             if use_junk:
                 in_junk = prev_junk[batch_class_indices]            # ya estaban en una clase basura
-                flag = self.flag_junk_particles(batch_scores, projs_gpu, ref_mask=~in_junk)
+                flag = self.flag_junk_particles(batch_scores, projs_gpu, ref_mask=~in_junk, top_frac=top_frac)
                 to_junk = flag | in_junk                            # todo lo basura va al pool
                 n_flag += int(flag.sum())
  
@@ -412,7 +429,8 @@ class BnBgpu(Split):
  
         if use_junk:
             print(f"iter {iter}: partículas marcadas {n_flag}/{nExp} | pool {pool_n} | "
-                  f"clases basura previas {int(prev_junk.sum())}", flush=True)
+                  f"clases basura previas {int(prev_junk.sum())}"
+                  f"{f' | peores {100 * top_frac:.1f}%' if top_frac is not None else ''}", flush=True)
  
         # ---- banderas por clase ----
         fresh_mask = torch.zeros(total_slots, dtype=torch.bool, device=self.cuda)
@@ -422,8 +440,8 @@ class BnBgpu(Split):
  
         # ---- huecos: para dividir y para clases basura ----
         free_slots = list(range(classes, total_slots))
-        max_junk = max(1, round(junk_max_frac * final_classes))
-        room = max(0, max_junk - int(prev_junk.sum()))          # clases basura nuevas permitidas
+        max_junk = None if junk_max_frac is None else max(1, round(junk_max_frac * final_classes))
+        room = None if max_junk is None else max(0, max_junk - int(prev_junk.sum()))   # None = sin tope
         split_slots = list(free_slots)  # todos los huecos son para dividir; lo que sobre se decide después
  
         # ---- split de clases buenas por exceso de varianza ----
@@ -431,7 +449,7 @@ class BnBgpu(Split):
         n_slots_split = len(split_slots)
         n_big = sum(1 for P in newProj[:classes]
                     if P is not None and P.shape[0] >= 3 * min(P.shape[1], self.split_dims))
-        n_pos, max_score, no_cut = 0, 0.0, 0
+        n_pos, max_score, no_cut, n_rejected, sims_log = 0, 0.0, 0, 0, []
  
         if is_split_iter:
             # el score se evalúa siempre (da información aunque no queden huecos); solo se divide si hay huecos
@@ -440,33 +458,56 @@ class BnBgpu(Split):
                 scores[:classes] = scores[:classes].masked_fill(prev_junk, 0.0)   # basura no se divide
                 n_pos = int((scores[:classes] > 0).sum())
                 max_score = float(scores[:classes].max())
-                k_top = min(len(split_slots), classes)
+ 
+                # con el filtro de consistencia hay que mirar más candidatas que huecos
+                mult = 3 if split_max_sim is not None else 1
+                k_top = min(n_pos, classes, mult * len(split_slots))
                 if k_top > 0:
                     top_sc, top_idx = torch.topk(scores[:classes], k_top)
                 else:
                     top_sc, top_idx = scores.new_zeros(0), scores.new_zeros(0, dtype=torch.long)
  
+                cand = []                                   # [score, clase, labels, similitud entre hijas]
                 for sc, n in zip(top_sc.tolist(), top_idx.tolist()):
-                    if sc <= 0 or not split_slots:
+                    if sc <= 0:
                         break
                     labels = self._split_labels(newProj[n])
                     if labels is None:
                         no_cut += 1
                         continue
+                    cand.append([sc, n, labels, None])
+ 
+                # filtro de consistencia: un split solo se acepta si sus hijas son distinguibles con la misma
+                # medida (invariante a giro y shift) que luego usa el cluster; si no, el cluster lo deshará
+                if split_max_sim is not None and cand:
+                    sims = self.split_children_similarity([(newCL[c[1]], c[2]) for c in cand], sampling)
+                    for c, sm in zip(cand, sims.tolist()):
+                        c[3] = sm
+                    sims_log = [round(c[3], 2) for c in cand[:12]]
+                    n_rejected = sum(1 for c in cand if c[3] >= split_max_sim)
+                    cand = [c for c in cand if c[3] < split_max_sim]
+ 
+                for sc, n, labels, sm in cand:
+                    if not split_slots:
+                        break
                     dst = split_slots.pop(0)
                     imgs, Pn = newCL[n], newProj[n]
                     newCL[dst], newProj[dst] = imgs[labels == 1], Pn[labels == 1]
                     newCL[n], newProj[n] = imgs[labels == 0], Pn[labels == 0]
                     fresh_mask[n] = True
                     fresh_mask[dst] = True
-                    split_done.append((n, dst, sc, int((labels == 0).sum()), int((labels == 1).sum())))
+                    split_done.append((n, dst, sc, int((labels == 0).sum()), int((labels == 1).sum()), sm))
  
         if self.verbose and is_split_iter:
             print(f"[split] iter {iter}: huecos {n_slots_split} | clases con partículas suficientes {n_big}"
                   f" | con exceso de varianza {n_pos} (score máx {max_score:.1f}) | divididas {len(split_done)}"
-                  f"{' | sin corte válido ' + str(no_cut) if no_cut else ''}", flush=True)
-            for n, dst, sc, a, b in split_done[:10]:
-                print(f"        clase {n} ({a + b} part.) -> {a} + {b} (nueva en {dst}) | score {sc:.1f}", flush=True)
+                  f"{' | sin corte válido ' + str(no_cut) if no_cut else ''}"
+                  f"{' | descartadas por hijas casi iguales ' + str(n_rejected) if n_rejected else ''}", flush=True)
+            if sims_log:
+                print(f"        similitud entre hijas de las candidatas (umbral {split_max_sim}): {sims_log}", flush=True)
+            for n, dst, sc, a, b, sm in split_done[:10]:
+                tail = f" | sim hijas {sm:.2f}" if sm is not None else ""
+                print(f"        clase {n} ({a + b} part.) -> {a} + {b} (nueva en {dst}) | score {sc:.1f}{tail}", flush=True)
  
         # ---- cuándo se hace el cluster de averages ----
         # - antes de una iteración de split (los huecos que libere se rellenan con splits; las clases recién
@@ -549,7 +590,7 @@ class BnBgpu(Split):
         n_junk_new = 0
         if use_junk and at_fill and pool_imgs:
             n_holes = max(0, final_classes - clk.shape[0])
-            n_new = min(n_holes, room)
+            n_new = n_holes if room is None else min(n_holes, room)
             if n_new > 0:
                 j_avg, j_size = self.make_junk_classes(pool_imgs, pool_proj, cvecs, n_new, sampling)
                 if j_avg is not None:
@@ -562,9 +603,13 @@ class BnBgpu(Split):
                     n_junk_new = j_avg.shape[0]
             if self.verbose:
                 print(f"[junk] iter {iter}: huecos tras el cluster {n_holes} | pool {pool_n}"
-                      f" | clases basura creadas {n_junk_new} (tope {max_junk})"
+                      f" (se buscaban ~{n_new * junk_class_size}) | clases basura creadas {n_junk_new}"
+                      f" (tope {'sin tope' if max_junk is None else max_junk})"
                       f" | tamaños {[int(s) for s in sizes[clk.shape[0] - n_junk_new:]] if n_junk_new else []}",
                       flush=True)
+                if n_junk_new < n_new:
+                    print(f"        faltan {n_new - n_junk_new} clases basura: el pool es pequeño. "
+                          f"Sube junk_top_max o pool_cap.", flush=True)
  
         # ---- at_fill: si aún faltan clases para final_classes, dividir las más pobladas ----
         n_pop = 0
@@ -599,6 +644,7 @@ class BnBgpu(Split):
                     print(f"[vacías] iter {iter}: {n_restored} clases sin partículas conservan su último average", flush=True)
         self.prev_clk = clk.detach().clone()
  
+        self.last_merged = n_merged         # para estimar los huecos que dejará el cluster
         self.junk_cls = junk_flags          # alineado con el cl que se devuelve
         return (clk, tMatrix, batch_projExp_cpu)
     
@@ -672,7 +718,7 @@ class BnBgpu(Split):
     # ------------------------------------------------------------------
     @torch.no_grad()
     def select_distinct_averages(self, clk, sizes, sampling, protect=None,
-                                 threshold=0.93, min_n=10, lowpass=20.0, verbose=True):
+                                 threshold=0.93, min_n=10, lowpass=20):
 
  
         K = clk.shape[0]
@@ -698,7 +744,7 @@ class BnBgpu(Split):
  
         keep = torch.cat(keep)
  
-        if verbose:
+        if self.verbose:
             sim = torch.from_numpy(clusterer.similarity_)
             pairs = clusterer.get_top_pairs(sim, top_k=5) if ok.numel() >= 2 else []
             print(f"[merge] {K} clases -> {keep.numel()} | candidatas {ok.numel()}"
