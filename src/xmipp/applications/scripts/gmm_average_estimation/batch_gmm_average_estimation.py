@@ -705,10 +705,15 @@ def process_class(
         Results object (see ``ClassProcessingResults`` for details)
     """
     images = read_images(data=class_data, device=pipeline_config.device)
-    if images.isnan().any():
-        raise ValueError(f"Found images with NaN values in class {class_id}")
-    else:
-        print(f"Class ID {class_id} contains no NaNs")
+    valid_images = torch.isfinite(images).flatten(1).all(dim=1)
+    if not valid_images.all():
+        invalid_rows = class_data.loc[~valid_images.cpu().numpy(), MDL_ITEM_ID_COLUMN]
+        example_ids = ", ".join(str(item_id) for item_id in invalid_rows.head())
+        raise ValueError(
+            f"Class {class_id} contains NaN or infinite pixels in "
+            f"{len(invalid_rows)} preprocessed particle image(s) "
+            f"(example itemId values are {example_ids})."
+        )
 
     mask_np = create_circular_mask(
         image_shape=tuple(images.shape[1:]),

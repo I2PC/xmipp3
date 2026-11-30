@@ -70,6 +70,64 @@ class GmmAverageScriptTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, message):
                         read_images(data)
 
+    def test_process_class_reports_particle_with_infinite_pixels(self):
+        import pandas as pd
+        import torch
+
+        with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
+            import batch_gmm_average_estimation as batch
+
+        args = batch.build_argument_parser().parse_args(
+            ["--input-xmd", "unused.xmd", "irls"]
+        )
+        config = batch.parse_pipeline_config(args)
+        data = pd.DataFrame({"itemId": [41, 73]}, index=[12, 48])
+        images = torch.ones((2, 5, 5))
+        images[1, 0, 0] = torch.inf
+
+        with patch.object(batch, "read_images", return_value=images):
+            with self.assertRaisesRegex(
+                ValueError, r"Class 92 .*1 preprocessed .*itemId values are 73"
+            ):
+                batch.process_class(data, class_id=92, pipeline_config=config)
+
+    def test_cli_admm_accepts_a_single_particle_class(self):
+        import mrcfile
+        import numpy as np
+        import pandas as pd
+        import starfile
+
+        image = np.zeros((5, 5), dtype=np.float32)
+        image[2, 2] = 1
+        with tempfile.TemporaryDirectory() as tmpdir:
+            stack = Path(tmpdir) / "particle.mrcs"
+            metadata = Path(tmpdir) / "particle.xmd"
+            weights = Path(tmpdir) / "weights.star"
+            average = Path(tmpdir) / "average.mrcs"
+            mrcfile.write(stack, image[None])
+            starfile.write(
+                pd.DataFrame({"ref": [92], "itemId": [73], "image": [f"1@{stack}"]}),
+                metadata,
+            )
+
+            self.run_cli(
+                "--input-xmd",
+                str(metadata),
+                "--out-star",
+                str(weights),
+                "--out-corrected-avgs",
+                str(average),
+                "admm",
+            )
+
+            weight = starfile.read(weights)["wRobust"].iloc[0]
+            self.assertTrue(np.isfinite(weight))
+            self.assertGreater(weight, 0)
+            with mrcfile.open(average) as mrc:
+                np.testing.assert_allclose(
+                    mrc.data.squeeze(), image, rtol=1e-5, atol=1e-6
+                )
+
     def test_cli_writes_corrected_averages_in_class_order(self):
         import mrcfile
         import numpy as np
