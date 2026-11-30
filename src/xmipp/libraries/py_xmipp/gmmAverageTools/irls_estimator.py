@@ -43,7 +43,7 @@ class IRLSMEstimator:
         to protect against division by zero
         """
         if image_variance is None:
-            image_variance = images.var(dim=0)
+            image_variance = images.var(dim=0, unbiased=images.shape[0] > 1)
         if image_std is None:
             image_std = image_variance.sqrt()
 
@@ -145,7 +145,8 @@ class IRLSMEstimator:
         image_variance : torch.Tensor, optional
             Variance of the input images. Can be a tensor matching ``image_shape``
             (per-pixel variance) or a scalar (global image variance).
-            Defaults to variance of ``images`` along dimension 0.
+            Defaults to sample variance along dimension 0, or zero before
+            clamping when there is only one image.
         image_std : torch.Tensor, optional
             Standard deviation of the input images. Pre-calculated square root
             of ``image_variance`` to avoid redundant computation.
