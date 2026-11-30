@@ -162,7 +162,7 @@ class Split:
         medida, el cluster las volverá a juntar, así que el split no aporta nada.
         """
         # Ajusta la ruta al fichero donde guardes TwoDClassAverageClusterer
-        from xmippPyModules.classifyPcaFuntion.class_clustering import Clusterer
+        from xmippPyModules.classifyPcaFuntion.clusterer import Clusterer
  
         if lowpass is None:
             lowpass = self.cluster_lowpass
