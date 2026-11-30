@@ -26,7 +26,7 @@ import torch
 class Split:
     
     verbose = True      # imprime diagnóstico de splits, clases basura y merges
-    cluster_lowpass = 20.0   # Å: paso bajo con el que se comparan averages (cluster y filtro de splits)
+    cluster_lowpass = 14.0   # Å: paso bajo con el que se comparan averages (cluster y filtro de splits)
     split_dims = 100    # nº de componentes PCA (las primeras) usadas para decidir y hacer splits.
                         # Asume cvecs ordenado por autovalor decreciente.
  

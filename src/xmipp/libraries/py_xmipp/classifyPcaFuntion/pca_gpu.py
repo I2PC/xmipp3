@@ -25,7 +25,9 @@ class PCAgpu:
                
     def first_mean(self, firstBands, firstSet):
         
-        self.mean = torch.sum(firstBands , 0)/firstSet
+        # self.mean = torch.sum(firstBands , 0)/firstSet
+        N = firstBands.shape[0]                    
+        self.mean = torch.sum(firstBands, 0) / N  
             
         return self.mean
     
@@ -33,13 +35,14 @@ class PCAgpu:
     def first_variance (self, firstBands, firstSet):
         
         self.first_mean(firstBands, firstSet)
-        
-        self.firstCenter = firstBands - self.mean.repeat(firstSet,1)
+        N = firstBands.shape[0]        
+        # self.firstCenter = firstBands - self.mean.repeat(firstSet,1)             
+        self.firstCenter = firstBands - self.mean.repeat(N, 1)  
         self.var = torch.square(self.firstCenter)
-        self.var = torch.sum(self.var , 0)/firstSet 
-        del(self.firstCenter) 
-
-        return(self.mean, self.var)   
+         # self.var = torch.sum(self.var , 0)/firstSet 
+        self.var = torch.sum(self.var, 0) / N      
+        del self.firstCenter
+        return (self.mean, self.var)
     
     
     def first_covariance(self, firstBands, firstSet):
@@ -133,9 +136,9 @@ class PCAgpu:
     
         for n in range(self.nBand):            
             
-            temp1 = torch.zeros(mean[n].shape[0], device = self.cuda)
-            temp2 = torch.full( (vecs[n].shape[0], num_eig[n]), 0.0, device = self.cuda)
-            temp3 = torch.zeros(vecs[n].shape[0], device = self.cuda)
+            # temp1 = torch.zeros(mean[n].shape[0], device = self.cuda)
+            # temp2 = torch.full( (vecs[n].shape[0], num_eig[n]), 0.0, device = self.cuda)
+            # temp3 = torch.zeros(vecs[n].shape[0], device = self.cuda)
                 
             temp1 = band[n] - mean[n] 
             temp1 = temp1.reshape(temp1.size(dim=0),1)
@@ -148,8 +151,9 @@ class PCAgpu:
             temp3 = torch.cumsum(torch.mul(phi[n], vecs[n]), dim=1)
             temp3 = aux * 2 * temp3
     
-            self.vecs_update[n] =  vecs[n] + temp1 - temp2 - temp3               
-            self.vecs_update[n] = normalize(self.vecs_update[n])
+            self.vecs_update[n] =  vecs[n] + temp1 - temp2 - temp3 
+            # self.vecs_update[n] = normalize(self.vecs_update[n])              
+            self.vecs_update[n] = normalize(self.vecs_update[n], dim=0)
     
         return self.vecs_update
     

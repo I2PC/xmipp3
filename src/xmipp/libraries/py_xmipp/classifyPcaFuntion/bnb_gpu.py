@@ -718,7 +718,7 @@ class BnBgpu(Split):
     # ------------------------------------------------------------------
     @torch.no_grad()
     def select_distinct_averages(self, clk, sizes, sampling, protect=None,
-                                 threshold=0.93, min_n=10, lowpass=20):
+                                 threshold=0.93, min_n=10, lowpass=14):
 
  
         K = clk.shape[0]
