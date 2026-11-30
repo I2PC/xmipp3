@@ -353,7 +353,7 @@ class Split:
         return labels
  
     @torch.no_grad()
-    def _split_labels(self, P, edge_factor=1.1, max_dims=5, min_frac=0.1, iters=10):
+    def _split_labels(self, P, edge_factor=1.1, max_dims=5, min_frac=0.1, iters=20):
         """Divide una clase en 2: k-means en el subespacio con señal, inicializado con Otsu."""
         P = P.float()[:, :self.split_dims]
         P = P / P.norm(dim=1, keepdim=True).clamp_min(1e-8)
@@ -369,20 +369,101 @@ class Split:
         m = max(1, min(int((ev > lam_plus).sum()), max_dims))
         Z = Pc @ evec[:, :m]
  
-        labels = self._otsu_cut_1d(Z[:, 0], min_frac)
+        # labels = self._otsu_cut_1d(Z[:, 0], min_frac)
+        labels = self.kmeans(Z, num_clusters=2, num_iters=iters)
         if labels is None:
             return None
  
         lo = max(int(min_frac * n), 2)
-        for _ in range(iters):
-            cent = torch.stack([Z[labels == 0].mean(0), Z[labels == 1].mean(0)])
-            new = torch.cdist(Z, cent).argmin(dim=1)
-            c1 = int(new.sum())
-            if c1 < lo or n - c1 < lo:
-                break
-            if (new == labels).all():
-                break
-            labels = new
+        
+        # for _ in range(iters):
+        #     cent = torch.stack([Z[labels == 0].mean(0), Z[labels == 1].mean(0)])
+        #     new = torch.cdist(Z, cent).argmin(dim=1)
+        #     c1 = int(new.sum())
+        #     if c1 < lo or n - c1 < lo:
+        #         break
+        #     if (new == labels).all():
+        #         break
+        #     labels = new
+        
+        counts = torch.bincount(labels, minlength=2)
+        if (counts < lo).any():
+            return None
+        
+        return labels
+    
+    
+    @torch.no_grad()
+    def kmeans(self, X, num_clusters, num_iters=25, verbose=False):
+    
+        X = X.reshape(X.shape[0], -1).float()
+        N, D = X.shape
+        device = X.device
+    
+        if N == 0:
+            raise ValueError("X no contiene datos.")
+    
+        if num_clusters < 1 or num_clusters > N:
+            raise ValueError("num_clusters debe estar entre 1 y N.")
+    
+        # K-means++
+        centroids = torch.empty(
+            (num_clusters, D), device=device, dtype=X.dtype
+        )
+    
+        idx = torch.randint(N, (1,), device=device)
+        centroids[0] = X[idx[0]]
+    
+        for k in range(1, num_clusters):
+    
+            dist_sq = (
+                X.square().sum(dim=1, keepdim=True)
+                - 2 * (X @ centroids[:k].T)
+                + centroids[:k].square().sum(dim=1).unsqueeze(0)
+            ).clamp_min_(0)
+    
+            min_dist_sq = dist_sq.min(dim=1).values
+            total = min_dist_sq.sum()
+    
+            if total <= 1e-12:
+                next_idx = torch.randint(N, (1,), device=device)
+            else:
+                next_idx = torch.multinomial(min_dist_sq / total, 1)
+    
+            centroids[k] = X[next_idx[0]]
+    
+        # Iteraciones K-means
+        for it in range(num_iters):
+    
+            distances = torch.cdist(X, centroids)
+            labels = distances.argmin(dim=1)
+    
+            counts = torch.bincount(labels, minlength=num_clusters)
+    
+            centroids_new = torch.zeros_like(centroids)
+    
+            centroids_new.scatter_add_(
+                0,
+                labels.unsqueeze(1).expand(-1, D),
+                X
+            )
+    
+            nonempty = counts > 0
+    
+            centroids_new[nonempty] /= counts[nonempty].unsqueeze(1)
+    
+            centroids[nonempty] = centroids_new[nonempty]
+    
+            if verbose:
+                inertia = distances[
+                    torch.arange(N, device=device), labels
+                ].square().sum().item()
+    
+                print(f"Iter {it + 1:02d} inertia = {inertia:.2e}")
+    
+        distances = torch.cdist(X, centroids)
+        labels = distances.argmin(dim=1)
+    
         return labels
     
     
