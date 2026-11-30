@@ -172,7 +172,7 @@ class Split:
             avgs.append(imgs[labels == 1].mean(dim=0))
         avgs = torch.stack(avgs)
  
-        clusterer = Clusterer(threshold=0.90, device=avgs.device,
+        clusterer = Clusterer(threshold=0.93, device=avgs.device,
                                               apix=sampling, lowpass=lowpass)
         clusterer.fit(avgs)
         sim = torch.as_tensor(clusterer.similarity_)
