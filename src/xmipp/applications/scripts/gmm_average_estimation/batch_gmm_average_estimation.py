@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import warnings
-from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -68,6 +67,7 @@ DEFAULT_LOWPASS_MASK_CUTOFF = 0.25
 ROBUST_WEIGHT_COL = "wRobust"
 STD_ROBUST_WEIGHT_COL = "wRobustStd"
 GMM_WEIGHT_COL = "wRobustGmm"
+MAX_ABS_PIXEL = 1e6
 
 DEFAULT_OUTLIER_PROPORTION_FOR_AVERAGES = 0.1
 
@@ -682,39 +682,16 @@ def initialize_estimator(
     )
 
 
+def valid_image_mask(images: torch.Tensor) -> np.ndarray:
+    """Reject nonfinite pixels and absolute values above MAX_ABS_PIXEL."""
+    return (images.abs() <= MAX_ABS_PIXEL).flatten(1).all(dim=1).numpy()
+
+
 def process_class(
-    class_data: pd.DataFrame,
-    class_id: int,
+    images: torch.Tensor,
     pipeline_config: PipelineConfig,
 ) -> ClassProcessingResults:
-    """
-    Estimate robust and conventional averages for one particle class.
-
-    Parameters
-    ----------
-    class_data : pandas.DataFrame
-        Metadata describing the preprocessed particles for the requested class.
-    class_id : int
-        Integer ID identifying the class.
-    pipeline_config : PipelineConfig
-        Pipeline configuration object
-
-    Returns
-    -------
-    ClassProcessingResults
-        Results object (see ``ClassProcessingResults`` for details)
-    """
-    images = read_images(data=class_data, device=pipeline_config.device)
-    valid_images = torch.isfinite(images).flatten(1).all(dim=1)
-    if not valid_images.all():
-        invalid_rows = class_data.loc[~valid_images.cpu().numpy(), MDL_ITEM_ID_COLUMN]
-        example_ids = ", ".join(str(item_id) for item_id in invalid_rows.head())
-        raise ValueError(
-            f"Class {class_id} contains NaN or infinite pixels in "
-            f"{len(invalid_rows)} preprocessed particle image(s) "
-            f"(example itemId values are {example_ids})."
-        )
-
+    """Estimate averages and weights for the valid images in one class."""
     mask_np = create_circular_mask(
         image_shape=tuple(images.shape[1:]),
         radius=images.shape[1] // 2,
@@ -874,10 +851,25 @@ def main() -> None:
         n_classes=groups.ngroups,
     )
 
+    excluded_ids = set()
+    excluded_by_class = {}
     for index, (class_value, class_data) in enumerate(groups):
-        class_results = process_class(
-            class_data=class_data, class_id=class_value, pipeline_config=pipeline_config
-        )
+        images = read_images(data=class_data)
+        valid = valid_image_mask(images)
+        excluded_rows = class_data.loc[~valid]
+        if not excluded_rows.empty:
+            excluded_ids.update(excluded_rows[MDL_ITEM_ID_COLUMN])
+            excluded_by_class[class_value] = len(excluded_rows)
+            if out_md is not None:
+                out_md.loc[excluded_rows.index, weight_columns] = 0.0
+
+        if not valid.any():
+            # Preserve the class-to-stack index for consumers of standalone output.
+            for _, stack in average_stacks.values():
+                stack[index] = 0.0
+            continue
+
+        class_results = process_class(images[valid].to(pipeline_config.device), pipeline_config)
 
         for result_field, (_, stack) in average_stacks.items():
             average = getattr(class_results, result_field)
@@ -888,10 +880,20 @@ def main() -> None:
                 group_by_column=group_by_column,
                 group_by_value=class_value,
                 write_metadata=out_md,
-                row_index=class_data.index,
+                row_index=class_data.index[valid],
                 robust_weights_np=class_results.robust_weights,
                 gmm_weights_np=class_results.gmm_weights,
             )
+
+    if excluded_ids:
+        classes = ", ".join(
+            f"{class_id} ({count})" for class_id, count in excluded_by_class.items()
+        )
+        warnings.warn(
+            f"Excluded {len(excluded_ids)} particle image(s) with NaN, infinite, or "
+            f"extreme pixel values. Classes: {classes}.",
+            stacklevel=1,
+        )
 
     for path, stack in average_stacks.values():
         mrcfile.write(name=path, data=stack, overwrite=pipeline_config.io.overwrite)
