@@ -32,6 +32,7 @@ class GmmAverageScriptTest(unittest.TestCase):
             timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+        return result
 
     def test_read_images_preserves_order_across_stacks(self):
         import mrcfile
@@ -70,26 +71,38 @@ class GmmAverageScriptTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, message):
                         read_images(data)
 
-    def test_process_class_reports_particle_with_infinite_pixels(self):
+    def test_cli_excludes_bad_images_and_keeps_class_order(self):
+        import mrcfile
+        import numpy as np
         import pandas as pd
-        import torch
+        import starfile
 
-        with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
-            import batch_gmm_average_estimation as batch
-
-        args = batch.build_argument_parser().parse_args(
-            ["--input-xmd", "unused.xmd", "irls"]
-        )
-        config = batch.parse_pipeline_config(args)
-        data = pd.DataFrame({"itemId": [41, 73]}, index=[12, 48])
-        images = torch.ones((2, 5, 5))
-        images[1, 0, 0] = torch.inf
-
-        with patch.object(batch, "read_images", return_value=images):
-            with self.assertRaisesRegex(
-                ValueError, r"Class 92 .*1 preprocessed .*itemId values are 73"
-            ):
-                batch.process_class(data, class_id=92, pipeline_config=config)
+        clean = np.eye(5, dtype=np.float32)
+        images = np.stack([clean, clean, clean, clean])
+        images[1, 0, 0] = np.nan
+        images[2, 0, 0] = -1e20
+        images[3, 0, 0] = np.inf
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            stack, metadata = root / "particles.mrcs", root / "particles.xmd"
+            weights, average = root / "weights.star", root / "average.mrcs"
+            mrcfile.write(stack, images)
+            starfile.write(pd.DataFrame({
+                "image": [f"{index}@{stack}" for index in range(1, 5)],
+                "ref": [9, 9, 2, 9],
+                "itemId": [41, 73, 12, 19],
+            }), metadata)
+            result = self.run_cli(
+                "--input-xmd", str(metadata), "--out-star", str(weights),
+                "--out-original-avgs", str(average), "--no-gmm", "irls",
+            )
+            self.assertIn("Excluded 3 particle image(s)", result.stderr)
+            self.assertIn("Classes: 2 (1), 9 (2)", result.stderr)
+            self.assertCountEqual(root.iterdir(), [stack, metadata, weights, average])
+            output = starfile.read(weights).set_index("itemId")
+            np.testing.assert_array_equal(output.loc[[12, 73, 19], ["wRobust", "wRobustStd"]], 0)
+            with mrcfile.open(average) as mrc:
+                np.testing.assert_array_equal(mrc.data, np.stack([np.zeros_like(clean), clean]))
 
     def test_cli_admm_accepts_a_single_particle_class(self):
         import mrcfile
