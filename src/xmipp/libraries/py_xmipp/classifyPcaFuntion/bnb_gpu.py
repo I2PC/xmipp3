@@ -900,7 +900,7 @@ class BnBgpu(Split):
         return clk
     
     @torch.no_grad()
-    def averages_createClasses(self, mmap, iter, newCL, return_halves=False):
+    def averages_createClasses_claude(self, mmap, iter, newCL, return_halves=False):
 
         classes = len(newCL)
         _, H, W = mmap.data.shape
@@ -926,6 +926,87 @@ class BnBgpu(Split):
 
         if return_halves:
             return clk, S1, S2, n1, n2
+        return clk
+    
+    @torch.no_grad()
+    def averages_createClasses(self, mmap, iter, newCL, return_halves=False,
+                               huber_delta=2.5, n_iters=4, eps=1e-6):
+    
+        classes = len(newCL)
+        _, H, W = mmap.data.shape
+    
+        device = newCL[0].device
+    
+        clk = torch.zeros((classes, H, W), device=device)
+        S1 = torch.zeros_like(clk)
+        S2 = torch.zeros_like(clk)
+    
+        n1 = torch.zeros(classes, device=device)
+        n2 = torch.zeros(classes, device=device)
+    
+        def robust_average(X):
+            """Media robusta Huber por píxel."""
+            if X.shape[0] == 0:
+                return torch.zeros((H, W), device=device)
+    
+            X = X.float()
+    
+            # Estimación inicial robusta
+            center = X.median(dim=0).values
+    
+            # Escala robusta por píxel (MAD)
+            mad = (X - center.unsqueeze(0)).abs().median(dim=0).values
+            scale = 1.4826 * mad
+    
+            # Evita escalas prácticamente nulas en regiones uniformes
+            scale_floor = scale.median().clamp_min(eps)
+            scale = scale.clamp_min(scale_floor)
+    
+            delta = huber_delta * scale
+    
+            # Iteraciones IRLS con pesos Huber
+            for _ in range(n_iters):
+                residual = X - center.unsqueeze(0)
+    
+                weights = (
+                    delta.unsqueeze(0) /
+                    residual.abs().clamp_min(eps)
+                ).clamp(max=1.0)
+    
+                center = (
+                    (weights * X).sum(dim=0) /
+                    weights.sum(dim=0).clamp_min(eps)
+                )
+    
+            return center
+    
+        for n in range(classes):
+    
+            x = newCL[n]
+            c = x.shape[0]
+    
+            if c == 0:
+                continue
+    
+            # División aleatoria en dos mitades
+            h = torch.rand(c, device=device) < 0.5
+    
+            x1 = x[h]
+            x2 = x[~h]
+    
+            n1[n] = x1.shape[0]
+            n2[n] = x2.shape[0]
+    
+            # Averages robustos
+            S1[n] = robust_average(x1)
+            S2[n] = robust_average(x2)
+    
+            # Average robusto de todas las partículas
+            clk[n] = robust_average(x)
+    
+        if return_halves:
+            return clk, S1, S2, n1, n2
+    
         return clk
     
     
