@@ -564,12 +564,12 @@ class BnBgpu(Split):
         if iter in (st[3], st[4]):
             # clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
             #                                         intensity_percentile=50, smooth_sigma=1.0)
-            clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
+            clk = clk * self.contrast_dominant_mask_global(clk, contrast_percentile=80,
                                                     intensity_percentile=80, smooth_sigma=0.5)
         if 1 < iter < st[2] and iter % 2 == 0:
             # clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
             #                                         intensity_percentile=50, smooth_sigma=1.0)
-            clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
+            clk = clk * self.contrast_dominant_mask_global(clk, contrast_percentile=80,
                                                     intensity_percentile=80, smooth_sigma=0.5)
  
         if 2 < iter < st[3] + 2:
@@ -1078,8 +1078,6 @@ class BnBgpu(Split):
                             window=3,
                             contrast_percentile=80,
                             intensity_percentile=50,
-                            contrast_weight=1.5,
-                            intensity_weight=1.0,
                             smooth_sigma=1.0):
         N, H, W = imgs.shape
         imgs = imgs.float().unsqueeze(1)  # [N, 1, H, W]
@@ -1108,6 +1106,71 @@ class BnBgpu(Split):
             mask = F.conv2d(mask, gauss_2d, padding=padding, groups=1)
     
         return mask.squeeze(1)  # [N, H, W]
+    
+    @torch.no_grad()
+    def contrast_dominant_mask_global(self, imgs, contrast_percentile=80, intensity_percentile=80, smooth_sigma=1.0):
+        
+        N, H, W = imgs.shape
+        imgs = imgs.float().unsqueeze(1)
+    
+        # === 1. Estadísticas globales ===
+        mean_global = imgs.mean(dim=(2, 3), keepdim=True)
+        std_global = imgs.std(
+            dim=(2, 3), keepdim=True
+        ).clamp_min(1e-6)
+    
+        # === 2. Contraste global normalizado ===
+        contrast_score = (
+            (imgs - mean_global).abs() / std_global
+        )
+    
+        contrast_thresh = torch.quantile(
+            contrast_score.reshape(N, -1),
+            contrast_percentile / 100.0,
+            dim=1
+        ).view(N, 1, 1, 1)
+    
+        # === 3. Intensidad global normalizada ===
+        intensity_score = (
+            (imgs - mean_global) / std_global
+        )
+    
+        intensity_thresh = torch.quantile(
+            intensity_score.reshape(N, -1),
+            intensity_percentile / 100.0,
+            dim=1
+        ).view(N, 1, 1, 1)
+    
+        # === 4. Máscara ===
+        mask = (
+            (contrast_score > contrast_thresh) &
+            (intensity_score > intensity_thresh)
+        ).float()
+    
+        # === 5. Suavizado gaussiano ===
+        if smooth_sigma > 0:
+            kernel_size = int(2 * round(2 * smooth_sigma) + 1)
+            padding = kernel_size // 2
+    
+            x = torch.arange(
+                -padding, padding + 1,
+                device=imgs.device,
+                dtype=imgs.dtype
+            )
+    
+            gauss = torch.exp(
+                -0.5 * (x / smooth_sigma)**2
+            )
+            gauss = gauss / gauss.sum()
+    
+            gauss_2d = gauss[:, None] * gauss[None, :]
+            gauss_2d = gauss_2d.unsqueeze(0).unsqueeze(0)
+    
+            mask = F.conv2d(
+                mask, gauss_2d, padding=padding
+            )
+    
+        return mask.squeeze(1)
     
     
     @torch.no_grad()
