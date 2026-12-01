@@ -3,11 +3,12 @@
 
 export XMIPP_HOME=@XMIPP_HOME@
 export PATH=@XMIPP_HOME@/@CMAKE_INSTALL_BINDIR@:$PATH
-export LD_LIBRARY_PATH=@XMIPP_HOME@/@CMAKE_INSTALL_LIBDIR@:@XMIPP_HOME@/bindings/python:@PREFIX_LIB_PATH@:$LD_LIBRARY_PATH
+export LD_LIBRARY_PATH=@XMIPP_HOME@/@CMAKE_INSTALL_LIBDIR@:@XMIPP_HOME@/bindings/python:@PREFIX_LIB_PATH@:@XMIPP3_CONDA_LIB_PATH@:$LD_LIBRARY_PATH
 export PYTHONPATH=@XMIPP_HOME@/bindings/python:@XMIPP_HOME@/pylib:$PYTHONPATH
 export MATLABPATH=@XMIPP_HOME@/bindings/matlab:$MATLABPATH
 export XMIPP_SRC=@PROJECT_SOURCE_DIR@/src
 export XMIPP_TEST_DATA=@PROJECT_SOURCE_DIR@/src/xmipp/tests/data
+@XMIPP3_CONDA_LIBRARIES@
 
 alias x='xmipp'
 alias xsj='xmipp_showj'
@@ -15,3 +16,4 @@ alias xio='xmipp_image_operate'
 alias xis='xmipp_image_statistics'
 alias xih='xmipp_image_header'
 alias xmu='xmipp_metadata_utilities'
+

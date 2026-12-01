@@ -158,7 +158,11 @@ add_subdirectory(src/xmipp)
 add_subdirectory(src/xmippViz)
 
 # Configure bashrc file for installation
-write_bashrc(${CMAKE_CURRENT_BINARY_DIR}/xmipp.bashrc ${CMAKE_INSTALL_PREFIX})
+write_bashrc(
+    ${CMAKE_CURRENT_BINARY_DIR}/xmipp.bashrc
+    ${CMAKE_INSTALL_PREFIX}
+    "$ENV{XMIPP3_INSTALL_CONDA_DEPENDENCIES}"
+)
 install(
   FILES ${CMAKE_CURRENT_BINARY_DIR}/xmipp.bashrc
   DESTINATION ./
