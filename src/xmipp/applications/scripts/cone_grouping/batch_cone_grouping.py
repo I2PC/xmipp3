@@ -163,9 +163,13 @@ def build_argument_parser() -> argparse.ArgumentParser:
 
     parser.add_argument(
         "--grouping-mode",
-        choices=("nearest", "threshold"),
+        choices=("nearest", "threshold", "min-threshold"),
         default="nearest",
-        help="Assign to the nearest reference or to all references within a radius",
+        help=(
+            "Assign to the nearest reference or to all references within a radius. "
+            "'min-threshold' mode calculates the minimum angular radius necessary to "
+            "leave no unassigned particles."
+        ),
     )
     parser.add_argument(
         "--angular-radius-deg",
@@ -252,6 +256,13 @@ def main():
         unassigned_policy=args.unassigned_policy,
     )
     del particle_directions, reference_directions
+
+    print(
+        f"Maximum distance from particle to reference: {assignments.angular_distances.max()}"
+    )
+    print(
+        f"Mean distance from particle to reference: {assignments.angular_distances.mean()}"
+    )
 
     alignment_psi, flip, aligned_shifts = align_assignments(
         particle_matrices_3d=particle_matrices,

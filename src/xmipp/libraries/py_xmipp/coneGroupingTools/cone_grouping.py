@@ -477,6 +477,24 @@ def _best_reference_matches(
     return best_cosines, symmetry_indices
 
 
+def _determine_min_threshold(
+    directions: np.ndarray,
+    references_sym: np.ndarray,
+    *,
+    consider_mirrors: bool,
+    batch_size: int,
+) -> float:
+    worst_nearest_cosine = float("+inf")
+    for _, _, best_cosines, _ in _iter_reference_matches(
+        directions, references_sym, consider_mirrors, batch_size
+    ):
+        # For each direction, select best reference, then keep the worst direction-reference pair
+        batch_worst = best_cosines.max(axis=1).min()
+        worst_nearest_cosine = min(worst_nearest_cosine, batch_worst)
+
+    return np.arccos(np.clip(worst_nearest_cosine, -1.0, 1.0))
+
+
 def group_projection_directions(
     directions: np.ndarray,
     references: np.ndarray,
@@ -504,7 +522,7 @@ def group_projection_directions(
         Treat antipodal directions as equivalent.
     batch_size : int, optional
         Positive number of particles processed per batch.
-    mode : {"nearest", "threshold"}, optional
+    mode : {"nearest", "threshold", "min-threshold"}, optional
         Select the nearest reference or all references within the radius.
     angular_radius : float or None, optional
         Inclusive angular radius in radians, required only in threshold
@@ -529,8 +547,8 @@ def group_projection_directions(
         particles when ``unassigned_policy="error"``. Coverage failures
         report the uncovered count and percentage and suggest a covering radius.
     """
-    if mode not in ("nearest", "threshold"):
-        raise ValueError("mode must be 'nearest' or 'threshold'")
+    if mode not in ("nearest", "threshold", "min-threshold"):
+        raise ValueError("mode must be 'nearest', 'threshold' or 'min-threshold'")
     if batch_size <= 0:
         raise ValueError("batch_size must be positive")
     if len(references) == 0 or len(symmetries) == 0:
@@ -539,10 +557,7 @@ def group_projection_directions(
         raise ValueError("At least one particle is required")
     if unassigned_policy not in ("error", "nearest"):
         raise ValueError("unassigned_policy must be 'error' or 'nearest'")
-    if mode == "nearest":
-        if angular_radius is not None or unassigned_policy != "error":
-            raise ValueError("Radius and fallback options require threshold mode")
-    else:
+    if mode == "threshold":
         max_radius = np.pi / 2 if consider_mirrors else np.pi
         if (
             angular_radius is None
@@ -552,16 +567,26 @@ def group_projection_directions(
             raise ValueError(
                 f"angular_radius must be finite and between 0 and {max_radius} radians"
             )
+    elif angular_radius is not None or unassigned_policy != "error":
+        raise ValueError("Radius and fallback options require threshold mode")
 
+    references_sym = _symmetry_adjusted_references(references, symmetries)
     if mode == "nearest":
         return _group_to_nearest(
-            directions, references, symmetries, consider_mirrors, batch_size
+            directions, references_sym, consider_mirrors, batch_size
+        )
+
+    if mode == "min-threshold":
+        angular_radius = _determine_min_threshold(
+            directions,
+            references_sym,
+            consider_mirrors=consider_mirrors,
+            batch_size=batch_size,
         )
 
     return _group_with_threshold(
         directions,
-        references,
-        symmetries,
+        references_sym,
         consider_mirrors,
         batch_size,
         angular_radius=angular_radius,
@@ -589,8 +614,7 @@ def _iter_reference_matches(
 
 def _group_to_nearest(
     directions: np.ndarray,
-    references: np.ndarray,
-    symmetries: np.ndarray,
+    references_sym: np.ndarray,
     consider_mirrors: bool = True,
     batch_size: int = 1024,
 ) -> Assignments:
@@ -598,8 +622,6 @@ def _group_to_nearest(
     Assign each direction to its closest reference direction, taking underlying
     group symmetries into account.
     """
-    references_sym = _symmetry_adjusted_references(references, symmetries)
-
     n_particles = len(directions)
 
     group_indices = np.empty(n_particles, dtype=np.intp)
@@ -630,8 +652,7 @@ def _group_to_nearest(
 
 def _group_with_threshold(
     directions: np.ndarray,
-    references: np.ndarray,
-    symmetries: np.ndarray,
+    references_sym: np.ndarray,
     consider_mirrors: bool = True,
     batch_size: int = 1024,
     *,
@@ -642,8 +663,6 @@ def _group_with_threshold(
     Group each direction with every reference that is closer than an angular
     radius (in radians), accounting for symmetry.
     """
-    references_sym = _symmetry_adjusted_references(references, symmetries)
-
     n_particles = len(directions)
     chunks: list[Assignments] = []
     nearest_distances = np.empty(n_particles, dtype=float)
