@@ -561,13 +561,13 @@ class BnBgpu(Split):
             junk_flags = junk_flags[valid_mask][order]
             slot_of = torch.where(valid_mask)[0][order]      # fila de clk -> hueco de newCL / newProj
  
-        if iter in (st[3], st[4]):
-            clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
-                                                    intensity_percentile=50, smooth_sigma=1.0)
-
-        if 1 < iter < st[2] and iter % 2 == 0:
-            clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
-                                                    intensity_percentile=50, smooth_sigma=1.0)
+        # if iter in (st[3], st[4]):
+        #     clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
+        #                                             intensity_percentile=50, smooth_sigma=1.0)
+        #
+        # if 1 < iter < st[2] and iter % 2 == 0:
+        #     clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
+        #                                             intensity_percentile=50, smooth_sigma=1.0)
 
  
         if 2 < iter < st[3] + 2:
