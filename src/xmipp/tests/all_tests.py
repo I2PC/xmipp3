@@ -32,5 +32,10 @@ from test_cone_grouping import (
     ConeGroupingTest,
     XmippConeGeometryTest,
     XmippConeSymmetryTest,
+from test_gmm_average_estimation import (
+    AdmmSolverTest,
+    GmmAverageScriptTest,
+    IrlsSolverTest,
+    RecursiveGmmTest,
 )
 from test_programs import *
