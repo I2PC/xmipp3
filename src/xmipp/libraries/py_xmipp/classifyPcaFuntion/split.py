@@ -353,44 +353,51 @@ class Split:
         return labels
  
     @torch.no_grad()
-    def _split_labels(self, P, edge_factor=1.1, max_dims=5, min_frac=0.1, iters=20):
-        """Divide una clase en 2: k-means en el subespacio con señal, inicializado con Otsu."""
+    def _lloyd2(self, Z, labels, iters, lo):
+        """Refina un corte en 2 con iteraciones de Lloyd; se detiene si un grupo baja de lo o no cambia."""
+        n = Z.shape[0]
+        for _ in range(iters):
+            cent = torch.stack([Z[labels == 0].mean(0), Z[labels == 1].mean(0)])
+            new = torch.cdist(Z, cent).argmin(dim=1)
+            c1 = int(new.sum())
+            if c1 < lo or n - c1 < lo or bool((new == labels).all()):
+                break
+            labels = new
+        return labels
+
+    @torch.no_grad()
+    def _split_labels(self, P, edge_factor=1.1, max_dims=5, min_frac=0.1, iters=20, n_init=4):
         P = P.float()[:, :self.split_dims]
         P = P / P.norm(dim=1, keepdim=True).clamp_min(1e-8)
         n, D = P.shape
         Pc = P - P.mean(0, keepdim=True)
         ev, evec = torch.linalg.eigh(Pc.T @ Pc / (n - 1))
         ev, evec = ev.flip(0), evec.flip(1)
- 
+
         gamma = D / n
         sigma2 = ev.median() / (1.0 - gamma / 3.0)
         lam_plus = edge_factor * sigma2 * (1.0 + gamma ** 0.5) ** 2
- 
+
         m = max(1, min(int((ev > lam_plus).sum()), max_dims))
         Z = Pc @ evec[:, :m]
- 
-        # labels = self._otsu_cut_1d(Z[:, 0], min_frac)
-        labels = self.kmeans(Z, num_clusters=2, num_iters=iters)
-        if labels is None:
-            return None
- 
         lo = max(int(min_frac * n), 2)
-        
-        # for _ in range(iters):
-        #     cent = torch.stack([Z[labels == 0].mean(0), Z[labels == 1].mean(0)])
-        #     new = torch.cdist(Z, cent).argmin(dim=1)
-        #     c1 = int(new.sum())
-        #     if c1 < lo or n - c1 < lo:
-        #         break
-        #     if (new == labels).all():
-        #         break
-        #     labels = new
-        
-        counts = torch.bincount(labels, minlength=2)
-        if (counts < lo).any():
+
+        cands = []
+        lab = self._otsu_cut_1d(Z[:, 0], min_frac)                  # (a) óptimo exacto en 1D
+        if lab is not None:
+            cands.append(self._lloyd2(Z, lab, iters, lo))
+        for _ in range(n_init):                                     # (b) tu k-means, varios reinicios
+            cands.append(self.kmeans(Z, num_clusters=2, num_iters=iters))
+
+        cands = [l for l in cands if lo <= int(l.sum()) <= n - lo]  # ambos grupos con tamaño mínimo
+        if not cands:
             return None
-        
-        return labels
+
+        def sse(l):
+            c = torch.stack([Z[l == 0].mean(0), Z[l == 1].mean(0)])
+            return float((Z - c[l]).square().sum())
+
+        return min(cands, key=sse)
     
     
     @torch.no_grad()
