@@ -549,12 +549,14 @@ class BnBgpu(Split):
         
         if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
             print("ENTROOOOO")
-            gaussian_mask = self.create_gaussian_mask(clk, sigma_gauss)
-            mask_class = self.confidence_masks_classes(newCL, gaussian_mask) 
+            # gaussian_mask = self.create_gaussian_mask(clk, sigma_gauss)
+            # mask_class = self.confidence_masks_classes(newCL, gaussian_mask) 
+            mask_class = self.contrast_histogram_mask(clk)
             file_avg = "maskkk_%s.mrcs"%(iter+1)
             self.save_images(mask_class.cpu().detach().numpy(), sampling, file_avg)
             bg = torch.quantile(clk.flatten(1), 0.5, dim=1).view(-1, 1, 1)
-            clk = bg + mask_class * (clk - bg) 
+            # clk = bg + mask_class * (clk - bg) 
+            clk = clk * mask_class
             # file_avg = "maskkk_%s.mrcs"%(iter+1)
             # self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
  
@@ -1322,6 +1324,105 @@ class BnBgpu(Split):
             variances.append(variance_corrected)
     
         return torch.stack(masks)
+    
+    @torch.no_grad()
+    def contrast_histogram_mask(
+        self,
+        imgs,
+        window=3,
+        bins=256,
+        smooth_sigma=1.0,
+    ):
+        N, H, W = imgs.shape
+    
+        imgs = imgs.float().unsqueeze(1)
+    
+        mean_local = F.avg_pool2d(
+            imgs, window, stride=1, padding=window // 2
+        )
+        mean_sq_local = F.avg_pool2d(
+            imgs.square(), window, stride=1, padding=window // 2
+        )
+    
+        std_local = torch.sqrt(
+            (mean_sq_local - mean_local.square()).clamp_min(0)
+        )
+    
+        masks = []
+        thresholds = []
+    
+        for i in range(N):
+            values = std_local[i, 0].flatten()
+    
+            vmin = values.min()
+            vmax = values.max()
+    
+            hist = torch.histc(
+                values,
+                bins=bins,
+                min=vmin.item(),
+                max=vmax.item()
+            )
+    
+            centers = torch.linspace(
+                vmin, vmax, bins,
+                device=values.device
+            )
+    
+            prob = hist / hist.sum().clamp_min(1)
+    
+            omega = prob.cumsum(0)
+            mu = (prob * centers).cumsum(0)
+            mu_total = mu[-1]
+    
+            # Varianza entre las dos poblaciones
+            denominator = omega * (1.0 - omega)
+    
+            between = (
+                (mu_total * omega - mu).square()
+                / denominator.clamp_min(1e-8)
+            )
+    
+            # Evitar umbrales en los extremos
+            valid = (omega > 0.01) & (omega < 0.99)
+            between[~valid] = 0
+    
+            idx = between.argmax()
+            threshold = centers[idx]
+    
+            mask = (std_local[i, 0] > threshold).float()
+    
+            if smooth_sigma > 0:
+                k = int(2 * round(2 * smooth_sigma) + 1)
+                p = k // 2
+    
+                x = torch.arange(
+                    -p, p + 1,
+                    device=imgs.device,
+                    dtype=imgs.dtype
+                )
+    
+                g = torch.exp(-0.5 * (x / smooth_sigma).square())
+                g /= g.sum()
+    
+                kernel = (g[:, None] * g[None, :])[None, None]
+    
+                mask = F.conv2d(
+                    mask[None, None],
+                    kernel,
+                    padding=p
+                )[0, 0]
+    
+            masks.append(mask)
+            thresholds.append(threshold)
+            
+        return torch.stack(masks)
+    
+        # return (
+        #     torch.stack(masks),
+        #     torch.stack(thresholds),
+        #     std_local.squeeze(1)
+        # )
     
     
     @torch.no_grad()
