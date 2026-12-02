@@ -550,10 +550,12 @@ class BnBgpu(Split):
         if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
             print("ENTROOOOO")
             mask_class = self.confidence_masks_classes(newCL) 
+            file_avg = "maskkk_%s.mrcs"%(iter+1)
+            self.save_images(mask_class.cpu().detach().numpy(), sampling, file_avg)
             bg = torch.quantile(clk.flatten(1), 0.5, dim=1).view(-1, 1, 1)
             clk = bg + mask_class * (clk - bg) 
-            file_avg = "maskkk_%s.mrcs"%(iter+1)
-            self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
+            # file_avg = "maskkk_%s.mrcs"%(iter+1)
+            # self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
  
         if iter < max(iterSplit + 1, st[3]):  # eliminar vacías y ordenar por tamaño (también durante la ventana de basura)
  
