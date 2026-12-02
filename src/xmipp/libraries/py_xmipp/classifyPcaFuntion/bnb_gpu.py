@@ -546,6 +546,11 @@ class BnBgpu(Split):
  
             boost = None
             clk = self.highpass_cosine_sharpen(clk, res_classes, sampling, factorR=boost)
+        
+        if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
+            mask_class = self.confidence_masks_classes(newCL) 
+            bg = torch.quantile(clk.flatten(1), 0.5, dim=1).view(-1, 1, 1)
+            clk = bg + masks * (clk - bg)  
  
         if iter < max(iterSplit + 1, st[3]):  # eliminar vacías y ordenar por tamaño (también durante la ventana de basura)
  
@@ -900,7 +905,7 @@ class BnBgpu(Split):
         return clk
     
     @torch.no_grad()
-    def averages_createClasses_claude(self, mmap, iter, newCL, return_halves=False):
+    def averages_createClasses(self, mmap, iter, newCL, return_halves=False):
 
         classes = len(newCL)
         _, H, W = mmap.data.shape
@@ -929,7 +934,7 @@ class BnBgpu(Split):
         return clk
     
     @torch.no_grad()
-    def averages_createClasses(self, mmap, iter, newCL, return_halves=False,
+    def averages_createClasses_robust(self, mmap, iter, newCL, return_halves=False,
                                huber_delta=2.5, n_iters=4, eps=1e-6):
     
         classes = len(newCL)
@@ -1250,6 +1255,64 @@ class BnBgpu(Split):
             )
     
         return mask.squeeze(1)
+    
+    
+    @torch.no_grad()
+    def confidence_masks_classes(
+        newCL,
+        strength=1.0,
+        power=2.0,
+        min_weight=0.1,
+        eps=1e-8,
+    ):
+        """
+        newCL: lista de tensores [Ni, H, W]
+    
+        Returns:
+            masks:     [K, H, W]
+            variances: [K, H, W]
+        """
+    
+        masks = []
+        variances = []
+    
+        for X in newCL:
+    
+            N, H, W = X.shape
+    
+            # Clases vacías o demasiado pequeñas
+            if N < 2:
+                masks.append(torch.ones((H, W), device=X.device))
+                variances.append(torch.zeros((H, W), device=X.device))
+                continue
+    
+            X = X.float()
+    
+            # Varianza por píxel entre partículas
+            variance = X.var(dim=0, unbiased=False)
+            std = variance.sqrt()
+    
+            # Escala de referencia de esta clase
+            scale = torch.quantile(
+                std.flatten(), 0.75
+            ).clamp_min(eps)
+    
+            relative_std = std / scale
+    
+            # Confianza por píxel
+            confidence = 1.0 / (
+                1.0 + strength * relative_std.pow(power)
+            )
+    
+            confidence = (
+                min_weight +
+                (1.0 - min_weight) * confidence
+            )
+    
+            masks.append(confidence)
+            variances.append(variance)
+    
+        return torch.stack(masks)
     
     
     @torch.no_grad()
