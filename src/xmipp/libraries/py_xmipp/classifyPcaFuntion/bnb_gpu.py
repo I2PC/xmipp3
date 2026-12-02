@@ -549,9 +549,9 @@ class BnBgpu(Split):
         
         if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
             print("ENTROOOOO")
-            # gaussian_mask = self.create_gaussian_mask(clk, sigma_gauss)
+            gaussian_mask = self.create_gaussian_mask(clk, sigma_gauss)
             # mask_class = self.confidence_masks_classes(newCL, gaussian_mask) 
-            mask_class = self.contrast_histogram_mask(clk)
+            mask_class = self.contrast_histogram_mask(clk, gaussian_mask)
             file_avg = "maskkk_%s.mrcs"%(iter+1)
             self.save_images(mask_class.cpu().detach().numpy(), sampling, file_avg)
             bg = torch.quantile(clk.flatten(1), 0.5, dim=1).view(-1, 1, 1)
@@ -1329,14 +1329,25 @@ class BnBgpu(Split):
     def contrast_histogram_mask(
         self,
         imgs,
+        gaussian_mask=None,
         window=3,
         bins=256,
         smooth_sigma=1.0,
+        gaussian_floor=0.3,
     ):
-        N, H, W = imgs.shape
+        """
+        imgs: [N, H, W]
     
+        gaussian_mask:
+            Máscara gaussiana utilizada previamente para multiplicar imgs.
+            Puede tener forma [H, W] o [1, H, W].
+            Si imgs no están enmascaradas, usar None.
+        """
+    
+        N, H, W = imgs.shape
         imgs = imgs.float().unsqueeze(1)
     
+        # 1. Contraste local
         mean_local = F.avg_pool2d(
             imgs, window, stride=1, padding=window // 2
         )
@@ -1348,14 +1359,36 @@ class BnBgpu(Split):
             (mean_sq_local - mean_local.square()).clamp_min(0)
         )
     
+        std_local = std_local[:, 0]  # [N, H, W]
+    
+        # 2. Corregir el efecto de la gaussiana
+        if gaussian_mask is not None:
+            G = gaussian_mask.to(
+                device=imgs.device,
+                dtype=imgs.dtype
+            )
+    
+            if G.ndim == 3:
+                G = G.squeeze(0)
+    
+            G = G.clamp_min(gaussian_floor)
+    
+            std_local = std_local / G.unsqueeze(0)
+    
+        # 3. Histograma y umbral de Otsu por imagen
         masks = []
         thresholds = []
     
         for i in range(N):
-            values = std_local[i, 0].flatten()
+            values = std_local[i].flatten()
     
             vmin = values.min()
             vmax = values.max()
+    
+            if (vmax - vmin) < 1e-8:
+                masks.append(torch.zeros_like(std_local[i]))
+                thresholds.append(vmax)
+                continue
     
             hist = torch.histc(
                 values,
@@ -1364,18 +1397,17 @@ class BnBgpu(Split):
                 max=vmax.item()
             )
     
-            centers = torch.linspace(
-                vmin, vmax, bins,
-                device=values.device
-            )
+            # Centros de los intervalos del histograma
+            bin_width = (vmax - vmin) / bins
+            centers = vmin + (
+                torch.arange(bins, device=imgs.device, dtype=imgs.dtype) + 0.5
+            ) * bin_width
     
             prob = hist / hist.sum().clamp_min(1)
-    
             omega = prob.cumsum(0)
             mu = (prob * centers).cumsum(0)
             mu_total = mu[-1]
     
-            # Varianza entre las dos poblaciones
             denominator = omega * (1.0 - omega)
     
             between = (
@@ -1383,15 +1415,15 @@ class BnBgpu(Split):
                 / denominator.clamp_min(1e-8)
             )
     
-            # Evitar umbrales en los extremos
             valid = (omega > 0.01) & (omega < 0.99)
             between[~valid] = 0
     
             idx = between.argmax()
             threshold = centers[idx]
     
-            mask = (std_local[i, 0] > threshold).float()
+            mask = (std_local[i] > threshold).float()
     
+            # 4. Suavizar máscara
             if smooth_sigma > 0:
                 k = int(2 * round(2 * smooth_sigma) + 1)
                 p = k // 2
@@ -1403,7 +1435,7 @@ class BnBgpu(Split):
                 )
     
                 g = torch.exp(-0.5 * (x / smooth_sigma).square())
-                g /= g.sum()
+                g = g / g.sum()
     
                 kernel = (g[:, None] * g[None, :])[None, None]
     
@@ -1415,7 +1447,7 @@ class BnBgpu(Split):
     
             masks.append(mask)
             thresholds.append(threshold)
-            
+    
         return torch.stack(masks)
     
         # return (
