@@ -390,6 +390,33 @@ class RecursiveGmmTest(unittest.TestCase):
         ordinary_error = (images.mean(dim=0) - clean).norm().item()
         self.assertLess(corrected_error, ordinary_error)
 
+    def test_degeneracy_is_checked_only_on_the_final_iteration(self):
+        import torch
+        from xmippPyModules.gmmAverageTools.gmm_estimator import RecursiveGMMEstimator
+
+        distances = torch.linspace(0.0, 1.0, 80)
+        distances[::5] += 8.0
+        images = distances[:, None, None]
+        for tol, expected_iterations in ((0.0, 3), (float("inf"), 1)):
+            with self.subTest(tol=tol):
+                estimator = RecursiveGMMEstimator(
+                    distance_function=lambda images, reference: distances,
+                    max_iter=3,
+                    tol=tol,
+                    random_state=0,
+                )
+                with patch.object(
+                    estimator, "_degeneracy_checks", return_value=(True, False)
+                ) as check:
+                    result = estimator.fit(images)
+
+                check.assert_called_once_with()
+                self.assertEqual(estimator.n_its, expected_iterations)
+                self.assertFalse(estimator.converged)
+                torch.testing.assert_close(result.estimate, images.mean(dim=0))
+                torch.testing.assert_close(result.weights, torch.ones_like(images))
+                torch.testing.assert_close(result.gmm_distances, distances)
+
     def test_constant_distances_fall_back_to_the_ordinary_mean(self):
         import torch
         from xmippPyModules.gmmAverageTools.gmm_estimator import RecursiveGMMEstimator
