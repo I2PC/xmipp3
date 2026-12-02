@@ -549,7 +549,8 @@ class BnBgpu(Split):
         
         if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
             print("ENTROOOOO")
-            mask_class = self.confidence_masks_classes(newCL) 
+            gaussian_mask = self.create_gaussian_mask(clk, sigma_gauss)
+            mask_class = self.confidence_masks_classes(newCL, gaussian_mask) 
             file_avg = "maskkk_%s.mrcs"%(iter+1)
             self.save_images(mask_class.cpu().detach().numpy(), sampling, file_avg)
             bg = torch.quantile(clk.flatten(1), 0.5, dim=1).view(-1, 1, 1)
@@ -1263,23 +1264,26 @@ class BnBgpu(Split):
     
     
     @torch.no_grad()
-    def confidence_masks_classes(self, newCL, strength=1.0, power=2.0, min_weight=0.1, eps=1e-8):
-        """
-        newCL: lista de tensores [Ni, H, W]
-    
-        Returns:
-            masks:     [K, H, W]
-            variances: [K, H, W]
-        """
-    
+    def confidence_masks_classes(
+        self,
+        newCL,
+        gaussian_mask,
+        strength=1.0,
+        power=2.0,
+        min_weight=0.2,
+        eps=1e-8,
+    ):
         masks = []
         variances = []
     
-        for X in newCL:
+        G = gaussian_mask.float()
     
+        # Evitar amplificar excesivamente el ruido en los bordes
+        valid = G > 0.3
+    
+        for X in newCL:
             N, H, W = X.shape
     
-            # Clases vacías o demasiado pequeñas
             if N < 2:
                 masks.append(torch.ones((H, W), device=X.device))
                 variances.append(torch.zeros((H, W), device=X.device))
@@ -1287,29 +1291,35 @@ class BnBgpu(Split):
     
             X = X.float()
     
-            # Varianza por píxel entre partículas
             variance = X.var(dim=0, unbiased=False)
-            std = variance.sqrt()
     
-            # Escala de referencia de esta clase
+            # Compensar el efecto de la máscara gaussiana
+            variance_corrected = torch.zeros_like(variance)
+    
+            variance_corrected[valid] = (
+                variance[valid] / G[valid].square().clamp_min(eps)
+            )
+    
+            # Estimación de la escala de variabilidad
             scale = torch.quantile(
-                std.flatten(), 0.75
+                variance_corrected[valid], 0.90
             ).clamp_min(eps)
     
-            relative_std = std / scale
+            relative = variance_corrected / scale
     
-            # Confianza por píxel
             confidence = 1.0 / (
-                1.0 + strength * relative_std.pow(power)
+                1.0 + strength * relative.pow(power)
             )
     
             confidence = (
-                min_weight +
-                (1.0 - min_weight) * confidence
+                min_weight + (1.0 - min_weight) * confidence
             )
     
+            # No aplicar corrección fuera de la región válida
+            confidence[~valid] = 1.0
+    
             masks.append(confidence)
-            variances.append(variance)
+            variances.append(variance_corrected)
     
         return torch.stack(masks)
     
