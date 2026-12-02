@@ -550,7 +550,7 @@ class BnBgpu(Split):
         if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
             mask_class = self.confidence_masks_classes(newCL) 
             bg = torch.quantile(clk.flatten(1), 0.5, dim=1).view(-1, 1, 1)
-            clk = bg + masks * (clk - bg)  
+            clk = bg + mask_class * (clk - bg)  
  
         if iter < max(iterSplit + 1, st[3]):  # eliminar vacías y ordenar por tamaño (también durante la ventana de basura)
  
