@@ -1258,13 +1258,7 @@ class BnBgpu(Split):
     
     
     @torch.no_grad()
-    def confidence_masks_classes(
-        newCL,
-        strength=1.0,
-        power=2.0,
-        min_weight=0.1,
-        eps=1e-8,
-    ):
+    def confidence_masks_classes(self, newCL, strength=1.0, power=2.0, min_weight=0.1, eps=1e-8):
         """
         newCL: lista de tensores [Ni, H, W]
     
