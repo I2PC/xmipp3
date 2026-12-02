@@ -309,7 +309,10 @@ def build_argument_parser() -> argparse.ArgumentParser:
         "--gmm-check-degenerate",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Check GMM model for degeneracy after final iteration.",
+        help=(
+            "Check the final GMM fit for degeneracy after convergence or when the "
+            "outer iteration limit is reached."
+        ),
     )
     gmm_group.add_argument(
         "--gmm-min-component-sep",

@@ -259,9 +259,6 @@ class RecursiveGMMEstimator:
         ):
             raise RuntimeError("Got invalid responsibilities from GMM")
 
-        if self.check_degenerate_model and any(self._degeneracy_checks()):
-            raise _UnusableGMM("degenerate_components", distances)
-
         # Reject a collapsed correction before it can corrupt the next reference.
         if weights.mean() < 1.0e-4 or (
             weights.sum() < 0.05 * raw_responsibilities.sum()
@@ -322,24 +319,31 @@ class RecursiveGMMEstimator:
         self.converged = False
         self.n_its = 0
 
-        for i in range(self.max_iter):
-            self.n_its = i + 1
-
-            try:
+        # Fitting might fail because of constant distances or non-finite values
+        try:
+            for i in range(self.max_iter):
+                self.n_its = i + 1
                 distances, weights, reference, converged = self._fit_one_iteration(
                     images,
                     reference,
                     initialize_params=(i == 0),
                 )
-            except _UnusableGMM as exc:
-                distances = exc.distances
-                weights = torch.ones_like(weights)
-                reference = images.mean(dim=0)
-                break
 
-            if converged:
-                self.converged = True
-                break
+                if converged:
+                    self.converged = True
+                    break
+
+            if (
+                self.n_its
+                and self.check_degenerate_model
+                and any(self._degeneracy_checks())
+            ):
+                raise _UnusableGMM("degenerate_components", distances)
+        except _UnusableGMM as exc:
+            distances = exc.distances
+            weights = torch.ones_like(weights)
+            reference = images.mean(dim=0)
+            self.converged = False
 
         return EstimatorResult(
             estimate=reference,
