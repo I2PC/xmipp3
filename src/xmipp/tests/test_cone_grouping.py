@@ -342,6 +342,55 @@ class ConeGroupingScriptTest(unittest.TestCase):
                     self.assertIn(error, process.stderr)
                     self.assertFalse(grouped.exists())
 
+    def test_cli_validates_group_output_column(self):
+        import pandas as pd
+        import starfile
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            source = root / "particles.xmd"
+            starfile.write(
+                pd.DataFrame(
+                    {
+                        "itemId": [70],
+                        "angleRot": [0],
+                        "angleTilt": [90],
+                        "anglePsi": [30],
+                        "shiftX": [2],
+                        "shiftY": [3],
+                        "cone_group": [42],
+                    }
+                ),
+                source,
+            )
+            for name, error in (
+                ("itemId", "already exists in input metadata"),
+                ("anglePsi", "is reserved"),
+                ("assignment_fallback", "is reserved"),
+                ("my_group", None),
+            ):
+                with self.subTest(name=name):
+                    grouped = root / f"{name}.star"
+                    references = root / f"{name}-references.star"
+                    process = subprocess.run(
+                        [
+                            sys.executable, str(SCRIPT), "--input-xmd", str(source),
+                            "--out-star", str(grouped), "--out-reference-md", str(references),
+                            "--out-group-column", name, "--n-groups", "1",
+                        ],
+                        capture_output=True, text=True, timeout=60,
+                    )
+                    if error is None:
+                        self.assertEqual(process.returncode, 0, process.stderr)
+                        assigned = starfile.read(grouped)
+                        self.assertEqual(assigned[name].tolist(), [1])
+                        self.assertEqual(assigned["cone_group"].tolist(), [42])
+                    else:
+                        self.assertEqual(process.returncode, 2, process.stderr)
+                        self.assertIn(f"Group output column {name!r} {error}", process.stderr)
+                        self.assertFalse(grouped.exists())
+                        self.assertFalse(references.exists())
+
     def test_cli_preserves_particle_ids_and_counts_overlapping_memberships(self):
         import numpy as np
         import pandas as pd
@@ -359,6 +408,8 @@ class ConeGroupingScriptTest(unittest.TestCase):
                     {
                         "itemId": [70, 3],
                         "image": ["2@particles.mrcs", "1@particles.mrcs"],
+                        "cone_group": [17, 29],
+                        "input_cone_group": [100, 200],
                         "angleRot": [0, 0],
                         "angleTilt": [45, 90],
                         "anglePsi": [0, 90],
@@ -394,6 +445,8 @@ class ConeGroupingScriptTest(unittest.TestCase):
             ["2@particles.mrcs", "2@particles.mrcs", "1@particles.mrcs"],
         )
         self.assertEqual(assigned["cone_group"].tolist(), [1, 3, 1])
+        self.assertEqual(assigned["input_cone_group"].tolist(), [100, 100, 200])
+        self.assertEqual(assigned["input_cone_group_2"].tolist(), [17, 17, 29])
         self.assertEqual(assigned["assignment_fallback"].tolist(), [0, 0, 0])
         np.testing.assert_allclose(assigned["angular_distance_deg"], [45, 45, 0])
         np.testing.assert_allclose(

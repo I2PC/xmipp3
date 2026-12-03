@@ -79,6 +79,36 @@ def get_projection_alignment(data: pd.DataFrame) -> tuple[np.ndarray, np.ndarray
     return euler_zyz_to_matrix(EulerAngles(rot=rot, tilt=tilt, psi=psi)), shifts
 
 
+def prepare_assignment_columns(data: pd.DataFrame, group_column: str) -> pd.DataFrame:
+    """Validate output names and preserve any previous default grouping."""
+    diagnostics = {ANGULAR_DISTANCE_COL, ASSIGNMENT_FALLBACK_COL}
+    generated_columns = diagnostics | {ANGLE_PSI_COL, FLIP_COL, SHIFT_X_COL, SHIFT_Y_COL}
+    if group_column in generated_columns:
+        raise ValueError(f"Group output column {group_column!r} is reserved")
+    if collisions := diagnostics.intersection(data.columns):
+        raise ValueError(
+            "Input metadata already has diagnostic columns: "
+            f"{', '.join(sorted(collisions))}"
+        )
+    if group_column not in data.columns:
+        return data
+
+    # If the grouping column is already present, accept only the default name
+    if group_column != CONE_GROUP_COL:
+        raise ValueError(
+            f"Group output column {group_column!r} already exists in input metadata"
+        )
+
+    # And add an "input_" prefix to the input group column
+    prefix = f"input_{CONE_GROUP_COL}"
+    previous_group_column = prefix
+    suffix = 2
+    while previous_group_column in data.columns:
+        previous_group_column = f"{prefix}_{suffix}"
+        suffix += 1
+    return data.rename(columns={CONE_GROUP_COL: previous_group_column})
+
+
 def build_assignment_metadata(
     data: pd.DataFrame,
     assignments: Assignments,
@@ -96,14 +126,6 @@ def build_assignment_metadata(
     Input rows are copied before modification.
     Output group identifiers are one-based.
     """
-    diagnostic_columns = {ANGULAR_DISTANCE_COL, ASSIGNMENT_FALLBACK_COL}
-    collisions = diagnostic_columns.intersection(data.columns)
-    if collisions or group_column in diagnostic_columns:
-        raise ValueError(
-            "Assignment output column names conflict with input metadata or "
-            f"the group column: {sorted(collisions | ({group_column} & diagnostic_columns))}"
-        )
-
     result = data.iloc[assignments.particle_indices].copy().reset_index(drop=True)
     result[ANGULAR_DISTANCE_COL] = np.rad2deg(assignments.angular_distances)
     result[ASSIGNMENT_FALLBACK_COL] = assignments.fallback.astype(np.int8)
@@ -167,8 +189,9 @@ def build_argument_parser() -> argparse.ArgumentParser:
         type=str,
         default=CONE_GROUP_COL,
         help=(
-            "Name for the column in the output metadata file that "
-            "contains the index for each particle's group"
+            "Output column for group IDs. Must be unused, except that existing "
+            f"{CONE_GROUP_COL} values are preserved under input_{CONE_GROUP_COL} "
+            "or a numbered variant when using the default name."
         ),
     )
     parser.add_argument(
@@ -262,6 +285,7 @@ def main():
         data = starfile.read(args.input_xmd)
         if not isinstance(data, pd.DataFrame):
             raise ValueError("Expected a single particle metadata table")
+        data = prepare_assignment_columns(data, args.out_group_column)
         particle_matrices, shifts = get_projection_alignment(data)
     except (OSError, ValueError) as exc:
         parser.error(f"{args.input_xmd}: {exc}")
