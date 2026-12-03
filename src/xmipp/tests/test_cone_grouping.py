@@ -260,6 +260,88 @@ class ConeGroupingScriptTest(unittest.TestCase):
         if missing:
             raise unittest.SkipTest(f"Cone grouping CLI requires {', '.join(missing)}")
 
+    def test_cli_normalizes_input_flips_before_alignment(self):
+        import numpy as np
+        import pandas as pd
+        import starfile
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            source = Path(tmpdir) / "particles.xmd"
+            grouped = Path(tmpdir) / "grouped.star"
+            # The first two rows encode the same projection geometry.
+            starfile.write(
+                pd.DataFrame(
+                    {
+                        "angleRot": [0, 0, 0],
+                        "angleTilt": [90, 270, 90],
+                        "anglePsi": [30, -30, 30],
+                        "shiftX": [2, -2, 2],
+                        "shiftY": [3, 3, 3],
+                        "flip": [True, False, False],
+                    }
+                ),
+                source,
+            )
+            process = subprocess.run(
+                [
+                    sys.executable, str(SCRIPT), "--input-xmd", str(source),
+                    "--out-star", str(grouped), "--n-groups", "1",
+                ],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(process.returncode, 0, process.stderr)
+            assigned = starfile.read(grouped)
+
+        self.assertEqual(assigned["angleTilt"].tolist(), [90, 270, 90])
+        self.assertEqual(assigned["flip"].tolist(), [1, 1, 0])
+        np.testing.assert_allclose(assigned["anglePsi"], [30, 30, -30])
+        np.testing.assert_allclose(assigned["angular_distance_deg"], 0, atol=1e-6)
+        expected_shift = [np.sqrt(3) - 1.5, 1 + 1.5 * np.sqrt(3)]
+        np.testing.assert_allclose(
+            assigned[["shiftX", "shiftY"]],
+            np.broadcast_to(expected_shift, (3, 2)),
+            atol=1e-6,
+        )
+
+    def test_cli_rejects_invalid_projection_alignment(self):
+        import pandas as pd
+        import starfile
+
+        particle = {
+            "angleRot": 0, "angleTilt": 90, "anglePsi": 30, "shiftX": 2, "shiftY": 3,
+        }
+        cases = (
+            (
+                {key: value for key, value in particle.items() if key != "angleTilt"},
+                "Missing projection alignment columns: angleTilt",
+            ),
+            (
+                {**particle, "shiftX": "bad"},
+                "Expected finite numeric values in columns: shiftX",
+            ),
+            (
+                {**particle, "anglePsi": float("inf")},
+                "Expected finite numeric values in columns: anglePsi",
+            ),
+            ({**particle, "flip": 2}, "Column flip must contain only booleans or 0/1"),
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for index, (row, error) in enumerate(cases):
+                with self.subTest(error=error):
+                    source = Path(tmpdir) / f"particles-{index}.xmd"
+                    grouped = Path(tmpdir) / "grouped.star"
+                    starfile.write(pd.DataFrame([row]), source)
+                    process = subprocess.run(
+                        [
+                            sys.executable, str(SCRIPT), "--input-xmd", str(source),
+                            "--out-star", str(grouped),
+                        ],
+                        capture_output=True, text=True, timeout=60,
+                    )
+                    self.assertEqual(process.returncode, 2, process.stderr)
+                    self.assertIn(error, process.stderr)
+                    self.assertFalse(grouped.exists())
+
     def test_cli_preserves_particle_ids_and_counts_overlapping_memberships(self):
         import numpy as np
         import pandas as pd

@@ -26,10 +26,57 @@ from xmippPyModules.coneGroupingTools.symmetry import (
     generate_symmetries,
 )
 
-MDL_ANGLE_PSI = "anglePsi"
-MDL_FLIP = "flip"
+# Xmipp STAR labels without the leading underscore used in the file.
+ANGLE_ROT_COL = "angleRot"
+ANGLE_TILT_COL = "angleTilt"
+ANGLE_PSI_COL = "anglePsi"
+FLIP_COL = "flip"
 SHIFT_X_COL = "shiftX"
 SHIFT_Y_COL = "shiftY"
+CONE_GROUP_COL = "cone_group"
+ANGULAR_DISTANCE_COL = "angular_distance_deg"
+ASSIGNMENT_FALLBACK_COL = "assignment_fallback"
+PARTICLE_COUNT_COL = "n_particles"
+
+
+def get_projection_alignment(data: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """Convert Xmipp projection rows to orientation matrices and centering shifts.
+
+    The input angles are in degrees. An omitted flip column means no input
+    reflections. The input DataFrame is preserved for building the output.
+    """
+    columns = [ANGLE_ROT_COL, ANGLE_TILT_COL, ANGLE_PSI_COL, SHIFT_X_COL, SHIFT_Y_COL]
+    missing = [column for column in columns if column not in data.columns]
+    if missing:
+        raise ValueError(f"Missing projection alignment columns: {', '.join(missing)}")
+    if data.empty:
+        raise ValueError("Particle metadata contains no particles")
+
+    geometry = (
+        data[columns]
+        .apply(pd.to_numeric, errors="coerce")
+        .to_numpy(dtype=float, copy=True, na_value=np.nan)
+    )
+    invalid_columns = ~np.isfinite(geometry).all(axis=0)
+    if invalid_columns.any():
+        invalid = [column for column, bad in zip(columns, invalid_columns) if bad]
+        raise ValueError(
+            f"Expected finite numeric values in columns: {', '.join(invalid)}"
+        )
+
+    rot, tilt, psi = np.deg2rad(geometry[:, :3]).T
+    shifts = geometry[:, 3:]
+    if FLIP_COL in data.columns:
+        flips = data[FLIP_COL]
+        if not flips.isin([False, True]).all():
+            raise ValueError(f"Column {FLIP_COL} must contain only booleans or 0/1")
+        flipped = flips.to_numpy(dtype=bool)
+        # Match Scipion's conversion of flipped Xmipp projection geometry.
+        tilt[flipped] += np.pi
+        psi[flipped] *= -1
+        shifts[flipped, 0] *= -1
+
+    return euler_zyz_to_matrix(EulerAngles(rot=rot, tilt=tilt, psi=psi)), shifts
 
 
 def build_assignment_metadata(
@@ -49,7 +96,7 @@ def build_assignment_metadata(
     Input rows are copied before modification.
     Output group identifiers are one-based.
     """
-    diagnostic_columns = {"angular_distance_deg", "assignment_fallback"}
+    diagnostic_columns = {ANGULAR_DISTANCE_COL, ASSIGNMENT_FALLBACK_COL}
     collisions = diagnostic_columns.intersection(data.columns)
     if collisions or group_column in diagnostic_columns:
         raise ValueError(
@@ -58,12 +105,12 @@ def build_assignment_metadata(
         )
 
     result = data.iloc[assignments.particle_indices].copy().reset_index(drop=True)
-    result["angular_distance_deg"] = np.rad2deg(assignments.angular_distances)
-    result["assignment_fallback"] = assignments.fallback.astype(np.int8)
+    result[ANGULAR_DISTANCE_COL] = np.rad2deg(assignments.angular_distances)
+    result[ASSIGNMENT_FALLBACK_COL] = assignments.fallback.astype(np.int8)
 
     result[group_column] = assignments.group_indices.astype(np.int64) + 1
-    result[MDL_ANGLE_PSI] = np.rad2deg(alignment_psi)
-    result[MDL_FLIP] = flip.astype(np.int8)
+    result[ANGLE_PSI_COL] = np.rad2deg(alignment_psi)
+    result[FLIP_COL] = flip.astype(np.int8)
     result[SHIFT_X_COL] = aligned_shifts[:, 0]
     result[SHIFT_Y_COL] = aligned_shifts[:, 1]
 
@@ -84,11 +131,11 @@ def build_reference_metadata(
 
     return pd.DataFrame(
         {
-            "cone_group": np.arange(1, n_references + 1),
-            "angleRot": np.rad2deg(angles.rot),
-            "angleTilt": np.rad2deg(angles.tilt),
-            "anglePsi": np.rad2deg(angles.psi),
-            "n_particles": np.bincount(
+            CONE_GROUP_COL: np.arange(1, n_references + 1),
+            ANGLE_ROT_COL: np.rad2deg(angles.rot),
+            ANGLE_TILT_COL: np.rad2deg(angles.tilt),
+            ANGLE_PSI_COL: np.rad2deg(angles.psi),
+            PARTICLE_COUNT_COL: np.bincount(
                 assignments.group_indices, minlength=n_references
             ),
         }
@@ -118,7 +165,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--out-group-column",
         type=str,
-        default="cone_group",
+        default=CONE_GROUP_COL,
         help=(
             "Name for the column in the output metadata file that "
             "contains the index for each particle's group"
@@ -211,6 +258,14 @@ def main():
     except (ValueError, RuntimeError) as exc:
         parser.error(str(exc))
 
+    try:
+        data = starfile.read(args.input_xmd)
+        if not isinstance(data, pd.DataFrame):
+            raise ValueError("Expected a single particle metadata table")
+        particle_matrices, shifts = get_projection_alignment(data)
+    except (OSError, ValueError) as exc:
+        parser.error(f"{args.input_xmd}: {exc}")
+
     reference_angles, reference_matrices = generate_reference_orientations(
         n=args.n_groups
     )
@@ -231,15 +286,6 @@ def main():
         reference_matrices = reference_matrices[keep_mask]
         reference_directions = reference_matrices[:, 2, :]
 
-    # Read particle alignment angles - Xmipp stores Euler angles in degrees
-    data = pd.DataFrame(starfile.read(args.input_xmd))
-    particle_angles = EulerAngles(
-        rot=np.deg2rad(data["angleRot"].to_numpy()),
-        tilt=np.deg2rad(data["angleTilt"].to_numpy()),
-        psi=np.deg2rad(data["anglePsi"].to_numpy()),
-    )
-    shifts = data[[SHIFT_X_COL, SHIFT_Y_COL]].to_numpy(dtype=float)
-    particle_matrices = euler_zyz_to_matrix(particle_angles)
     particle_directions = particle_matrices[..., 2, :]
 
     assignments = group_projection_directions(
@@ -290,7 +336,7 @@ def main():
     if fallback_count:
         print(
             f"WARNING: nearest-reference fallback used for {fallback_count}/{len(data)} "
-            "particles; see assignment_fallback in the output.",
+            f"particles; see {ASSIGNMENT_FALLBACK_COL} in the output.",
             file=sys.stderr,
         )
 
