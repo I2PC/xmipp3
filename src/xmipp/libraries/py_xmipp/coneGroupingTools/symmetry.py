@@ -131,3 +131,15 @@ def generate_symmetries(sym: str | None) -> np.ndarray:
     if group == "C":
         return generate_cn_matrices(order)
     return generate_dn_matrices(order)
+
+
+def symmetry_adjusted_directions(
+    directions: np.ndarray,
+    symmetries: np.ndarray,
+) -> np.ndarray:
+    """Return ``r @ S.T`` with shape ``(n_directions, n_symmetries, 3)``.
+
+    Comparing a query direction ``d`` with ``r @ S.T`` is equivalent to
+    comparing the symmetry-equivalent direction ``d @ S`` with ``r``.
+    """
+    return np.tensordot(directions, symmetries, axes=([1], [2]))
