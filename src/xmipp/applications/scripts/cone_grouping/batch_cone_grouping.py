@@ -10,14 +10,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import starfile
+from xmippPyModules.coneGroupingTools.alignment import align_assignments
 from xmippPyModules.coneGroupingTools.cone_grouping import (
     Assignments,
-    EulerAngles,
-    align_assignments,
-    deduplicate_with_symmetry,
-    euler_zyz_to_matrix,
-    generate_reference_orientations,
     group_projection_directions,
+)
+from xmippPyModules.coneGroupingTools.euler import EulerAngles, euler_zyz_to_matrix
+from xmippPyModules.coneGroupingTools.references import (
+    deduplicate_with_symmetry,
+    generate_reference_orientations,
     min_distance_between_directions,
 )
 from xmippPyModules.coneGroupingTools.symmetry import (
