@@ -173,15 +173,21 @@ def build_argument_parser() -> argparse.ArgumentParser:
         "--input-xmd",
         required=True,
         type=Path,
-        help="Path to the .xmd file containing the particle metadata",
+        help=(
+            "XMD with a single particle table. Required columns are "
+            f"{ANGLE_ROT_COL}, {ANGLE_TILT_COL}, {ANGLE_PSI_COL} (degrees), "
+            f"{SHIFT_X_COL}, and {SHIFT_Y_COL}. {FLIP_COL} is optional."
+        ),
     )
     parser.add_argument(
         "--out-star",
         required=True,
         type=Path,
         help=(
-            "Path to the output .star file, which will contain the metadata "
-            "in the input .xmd, plus the grouping indices"
+            "New STAR file with one row per particle-to-cone assignment. "
+            f"{ANGLE_PSI_COL}, {FLIP_COL}, {SHIFT_X_COL}, and {SHIFT_Y_COL} "
+            f"describe the new 2D alignment. {ANGLE_ROT_COL} and {ANGLE_TILT_COL} "
+            "retain their input values."
         ),
     )
     parser.add_argument(
@@ -197,7 +203,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--out-reference-md",
         type=Path,
-        help=("Path to the output .star file with info about the generated references"),
+        help="New STAR file with the generated references.",
     )
     parser.add_argument(
         "--n-groups",
@@ -268,16 +274,29 @@ def main():
     if args.grouping_batch_size <= 0:
         parser.error("--grouping-batch-size must be positive")
 
-    if args.grouping_mode == "nearest" and (
-        args.angular_radius_deg is not None or args.unassigned_policy != "error"
-    ):
-        parser.error("--angular-radius-deg and nearest fallback require threshold mode")
     if args.grouping_mode == "threshold":
         radius = args.angular_radius_deg
         if radius is None:
             parser.error("--angular-radius-deg is required in threshold mode")
         if not math.isfinite(radius) or not 0 <= radius <= 90:
             parser.error("--angular-radius-deg must be finite and between 0 and 90")
+    elif args.angular_radius_deg is not None or args.unassigned_policy != "error":
+        parser.error(
+            "--angular-radius-deg and --unassigned-policy nearest require threshold mode"
+        )
+
+    if (
+        args.out_reference_md is not None
+        and args.out_star.resolve() == args.out_reference_md.resolve()
+    ):
+        parser.error("--out-star and --out-reference-md must use different paths")
+    for path in (args.out_star, args.out_reference_md):
+        if path is None:
+            continue
+        if path.exists():
+            parser.error(f"Output path already exists: {path}")
+        if not path.parent.is_dir():
+            parser.error(f"Output directory does not exist: {path.parent}")
 
     try:
         symmetries = generate_symmetries(sym=args.symmetry_group)
@@ -287,7 +306,7 @@ def main():
     try:
         data = starfile.read(args.input_xmd)
         if not isinstance(data, pd.DataFrame):
-            raise ValueError("Expected a single particle metadata table")
+            raise ValueError("Expected a single particle metadata table in one XMD data block")
         data = prepare_assignment_columns(data, args.out_group_column)
         particle_matrices, shifts = get_projection_alignment(data)
     except (OSError, ValueError) as exc:
@@ -315,20 +334,23 @@ def main():
 
     particle_directions = particle_matrices[..., 2, :]
 
-    assignments = group_projection_directions(
-        directions=particle_directions,
-        references=reference_directions,
-        symmetries=symmetries,
-        consider_mirrors=True,
-        batch_size=args.grouping_batch_size,
-        mode=args.grouping_mode,
-        angular_radius=(
-            None
-            if args.angular_radius_deg is None
-            else np.deg2rad(args.angular_radius_deg)
-        ),
-        unassigned_policy=args.unassigned_policy,
-    )
+    try:
+        assignments = group_projection_directions(
+            directions=particle_directions,
+            references=reference_directions,
+            symmetries=symmetries,
+            consider_mirrors=True,
+            batch_size=args.grouping_batch_size,
+            mode=args.grouping_mode,
+            angular_radius=(
+                None
+                if args.angular_radius_deg is None
+                else np.deg2rad(args.angular_radius_deg)
+            ),
+            unassigned_policy=args.unassigned_policy,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     del particle_directions, reference_directions
 
     print(
@@ -357,7 +379,16 @@ def main():
         aligned_shifts=aligned_shifts,
         group_column=args.out_group_column,
     )
-    starfile.write(data=output_data, filename=args.out_star)
+    try:
+        starfile.write(data=output_data, filename=args.out_star)
+        if args.out_reference_md is not None:
+            reference_md = build_reference_metadata(
+                angles=reference_angles,
+                assignments=assignments,
+            )
+            starfile.write(data=reference_md, filename=args.out_reference_md)
+    except OSError as exc:
+        parser.error(str(exc))
 
     fallback_count = int(assignments.fallback.sum())
     if fallback_count:
@@ -366,13 +397,6 @@ def main():
             f"particles; see {ASSIGNMENT_FALLBACK_COL} in the output.",
             file=sys.stderr,
         )
-
-    if args.out_reference_md:
-        reference_md = build_reference_metadata(
-            angles=reference_angles,
-            assignments=assignments,
-        )
-        starfile.write(data=reference_md, filename=args.out_reference_md)
 
 
 if __name__ == "__main__":

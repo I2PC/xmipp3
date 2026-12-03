@@ -28,7 +28,9 @@ class ConeGroupingTest(unittest.TestCase):
 
     def test_nearest_resolves_symmetry_mirrors_and_ties(self):
         import numpy as np
-        from xmippPyModules.coneGroupingTools.cone_grouping import group_projection_directions
+        from xmippPyModules.coneGroupingTools.cone_grouping import (
+            group_projection_directions,
+        )
 
         x, y, z = np.eye(3)
         directions = np.array([y, -x, z])
@@ -57,7 +59,9 @@ class ConeGroupingTest(unittest.TestCase):
 
     def test_threshold_preserves_overlap_and_flags_only_uncovered_particles(self):
         import numpy as np
-        from xmippPyModules.coneGroupingTools.cone_grouping import group_projection_directions
+        from xmippPyModules.coneGroupingTools.cone_grouping import (
+            group_projection_directions,
+        )
 
         x, y, z = np.eye(3)
         args = (
@@ -75,12 +79,16 @@ class ConeGroupingTest(unittest.TestCase):
         )
         np.testing.assert_array_equal(result.particle_indices, [0, 0, 1, 2])
         np.testing.assert_array_equal(result.group_indices, [0, 1, 0, 0])
-        np.testing.assert_allclose(np.rad2deg(result.angular_distances), [45, 45, 0, 90])
+        np.testing.assert_allclose(
+            np.rad2deg(result.angular_distances), [45, 45, 0, 90]
+        )
         np.testing.assert_array_equal(result.fallback, [False, False, False, True])
 
     def test_fixed_threshold_includes_the_angular_boundary(self):
         import numpy as np
-        from xmippPyModules.coneGroupingTools.cone_grouping import group_projection_directions
+        from xmippPyModules.coneGroupingTools.cone_grouping import (
+            group_projection_directions,
+        )
 
         azimuths = np.deg2rad([15.8999, 15.9, 15.9001])
         directions = np.column_stack(
@@ -100,8 +108,12 @@ class ConeGroupingTest(unittest.TestCase):
 
     def test_zero_threshold_covers_identical_generated_directions(self):
         import numpy as np
-        from xmippPyModules.coneGroupingTools.cone_grouping import group_projection_directions
-        from xmippPyModules.coneGroupingTools.references import generate_reference_orientations
+        from xmippPyModules.coneGroupingTools.cone_grouping import (
+            group_projection_directions,
+        )
+        from xmippPyModules.coneGroupingTools.references import (
+            generate_reference_orientations,
+        )
 
         _, matrices = generate_reference_orientations(100)
         directions = matrices[:, 2, :]
@@ -115,7 +127,9 @@ class ConeGroupingTest(unittest.TestCase):
 
     def test_min_threshold_uses_the_minimum_covering_cutoff_across_batches(self):
         import numpy as np
-        from xmippPyModules.coneGroupingTools.cone_grouping import group_projection_directions
+        from xmippPyModules.coneGroupingTools.cone_grouping import (
+            group_projection_directions,
+        )
 
         # The first particle needs a 45-degree radius and belongs to both cones.
         cutoff = np.sqrt(0.5)
@@ -128,7 +142,11 @@ class ConeGroupingTest(unittest.TestCase):
             ]
         )
         result = group_projection_directions(
-            directions, np.eye(3)[:2], np.eye(3)[None], mode="min-threshold", batch_size=1
+            directions,
+            np.eye(3)[:2],
+            np.eye(3)[None],
+            mode="min-threshold",
+            batch_size=1,
         )
 
         np.testing.assert_array_equal(result.particle_indices, [0, 0, 1, 2])
@@ -138,7 +156,9 @@ class ConeGroupingTest(unittest.TestCase):
 
     def test_deduplication_uses_symmetry_and_only_kept_references(self):
         import numpy as np
-        from xmippPyModules.coneGroupingTools.references import deduplicate_with_symmetry
+        from xmippPyModules.coneGroupingTools.references import (
+            deduplicate_with_symmetry,
+        )
 
         # With C2 these directions lie at 0, 5 and 10 degrees in the same sector.
         # The discarded middle direction must leave the final direction alone.
@@ -201,8 +221,17 @@ class XmippConeSymmetryTest(unittest.TestCase):
         from xmippPyModules.coneGroupingTools.symmetry import generate_symmetries
 
         groups = {
-            None: 1, " c4 ": 4, "D1": 2, "D3": 6, "T": 12, "O": 24,
-            "I": 60, "I1": 60, "I2": 60, "I3": 60, "I4": 60,
+            None: 1,
+            " c4 ": 4,
+            "D1": 2,
+            "D3": 6,
+            "T": 12,
+            "O": 24,
+            "I": 60,
+            "I1": 60,
+            "I2": 60,
+            "I3": 60,
+            "I4": 60,
         }
         identity = np.eye(3)
         for symbol, count in groups.items():
@@ -226,7 +255,9 @@ class XmippConeSymmetryTest(unittest.TestCase):
                     )
                     self.assertTrue((distances.min(axis=1) < 1e-12).all())
 
-        np.testing.assert_array_equal(generate_symmetries("I"), generate_symmetries("I2"))
+        np.testing.assert_array_equal(
+            generate_symmetries("I"), generate_symmetries("I2")
+        )
         np.testing.assert_allclose(
             generate_symmetries("D1")[1], np.diag([1, -1, -1]), atol=1e-6
         )
@@ -241,8 +272,7 @@ class XmippConeSymmetryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             tetrahedral = Path(tmpdir) / "tetrahedral.sym"
             tetrahedral.write_text(
-                "rot_axis 3 0 0 1\n"
-                "rot_axis 2 0 0.816496580927726 0.577350269189626\n"
+                "rot_axis 3 0 0 1\nrot_axis 2 0 0.816496580927726 0.577350269189626\n"
             )
             for symbol in ("T", "O", "I1", "I2", "I3", "I4"):
                 with self.subTest(symbol=symbol):
@@ -277,7 +307,9 @@ class XmippConeSymmetryTest(unittest.TestCase):
         particle = reference @ threefold.T
         symmetries = generate_symmetries("T")
         result = group_projection_directions(
-            particle[None, 2, :], reference[None, 2, :], symmetries,
+            particle[None, 2, :],
+            reference[None, 2, :],
+            symmetries,
             consider_mirrors=False,
         )
         selected = symmetries[result.symmetry_indices[0]]
@@ -312,7 +344,8 @@ class ConeGroupingScriptTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         missing = [
-            name for name in ("numpy", "pandas", "starfile")
+            name
+            for name in ("numpy", "pandas", "starfile")
             if importlib.util.find_spec(name) is None
         ]
         if missing:
@@ -342,10 +375,18 @@ class ConeGroupingScriptTest(unittest.TestCase):
             )
             process = subprocess.run(
                 [
-                    sys.executable, str(SCRIPT), "--input-xmd", str(source),
-                    "--out-star", str(grouped), "--n-groups", "1",
+                    sys.executable,
+                    str(SCRIPT),
+                    "--input-xmd",
+                    str(source),
+                    "--out-star",
+                    str(grouped),
+                    "--n-groups",
+                    "1",
                 ],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True,
+                text=True,
+                timeout=60,
             )
             self.assertEqual(process.returncode, 0, process.stderr)
             assigned = starfile.read(grouped)
@@ -366,7 +407,11 @@ class ConeGroupingScriptTest(unittest.TestCase):
         import starfile
 
         particle = {
-            "angleRot": 0, "angleTilt": 90, "anglePsi": 30, "shiftX": 2, "shiftY": 3,
+            "angleRot": 0,
+            "angleTilt": 90,
+            "anglePsi": 30,
+            "shiftX": 2,
+            "shiftY": 3,
         }
         cases = (
             (
@@ -391,10 +436,16 @@ class ConeGroupingScriptTest(unittest.TestCase):
                     starfile.write(pd.DataFrame([row]), source)
                     process = subprocess.run(
                         [
-                            sys.executable, str(SCRIPT), "--input-xmd", str(source),
-                            "--out-star", str(grouped),
+                            sys.executable,
+                            str(SCRIPT),
+                            "--input-xmd",
+                            str(source),
+                            "--out-star",
+                            str(grouped),
                         ],
-                        capture_output=True, text=True, timeout=60,
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
                     )
                     self.assertEqual(process.returncode, 2, process.stderr)
                     self.assertIn(error, process.stderr)
@@ -432,11 +483,22 @@ class ConeGroupingScriptTest(unittest.TestCase):
                     references = root / f"{name}-references.star"
                     process = subprocess.run(
                         [
-                            sys.executable, str(SCRIPT), "--input-xmd", str(source),
-                            "--out-star", str(grouped), "--out-reference-md", str(references),
-                            "--out-group-column", name, "--n-groups", "1",
+                            sys.executable,
+                            str(SCRIPT),
+                            "--input-xmd",
+                            str(source),
+                            "--out-star",
+                            str(grouped),
+                            "--out-reference-md",
+                            str(references),
+                            "--out-group-column",
+                            name,
+                            "--n-groups",
+                            "1",
                         ],
-                        capture_output=True, text=True, timeout=60,
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
                     )
                     if error is None:
                         self.assertEqual(process.returncode, 0, process.stderr)
@@ -445,7 +507,9 @@ class ConeGroupingScriptTest(unittest.TestCase):
                         self.assertEqual(assigned["cone_group"].tolist(), [42])
                     else:
                         self.assertEqual(process.returncode, 2, process.stderr)
-                        self.assertIn(f"Group output column {name!r} {error}", process.stderr)
+                        self.assertIn(
+                            f"Group output column {name!r} {error}", process.stderr
+                        )
                         self.assertFalse(grouped.exists())
                         self.assertFalse(references.exists())
 
@@ -480,14 +544,22 @@ class ConeGroupingScriptTest(unittest.TestCase):
 
             process = subprocess.run(
                 [
-                    sys.executable, str(SCRIPT),
-                    "--input-xmd", str(source),
-                    "--out-star", str(grouped),
-                    "--out-reference-md", str(references),
-                    "--n-groups", "3",
-                    "--grouping-batch-size", "1",
-                    "--grouping-mode", "threshold",
-                    "--angular-radius-deg", "50",
+                    sys.executable,
+                    str(SCRIPT),
+                    "--input-xmd",
+                    str(source),
+                    "--out-star",
+                    str(grouped),
+                    "--out-reference-md",
+                    str(references),
+                    "--n-groups",
+                    "3",
+                    "--grouping-batch-size",
+                    "1",
+                    "--grouping-mode",
+                    "threshold",
+                    "--angular-radius-deg",
+                    "50",
                 ],
                 capture_output=True,
                 text=True,
@@ -508,7 +580,9 @@ class ConeGroupingScriptTest(unittest.TestCase):
         self.assertEqual(assigned["assignment_fallback"].tolist(), [0, 0, 0])
         np.testing.assert_allclose(assigned["angular_distance_deg"], [45, 45, 0])
         np.testing.assert_allclose(
-            assigned.loc[2, ["anglePsi", "flip", "shiftX", "shiftY"]].to_numpy(dtype=float),
+            assigned.loc[2, ["anglePsi", "flip", "shiftX", "shiftY"]].to_numpy(
+                dtype=float
+            ),
             [-90, 0, -3, 2],
         )
         self.assertEqual(cones["cone_group"].tolist(), [1, 2, 3])
@@ -519,7 +593,9 @@ class XmippConeGeometryTest(unittest.TestCase):
     def test_native_geometry_applies_cone_rotation_shift_and_flip(self):
         program = shutil.which("xmipp_transform_geometry")
         if program is None or importlib.util.find_spec("mrcfile") is None:
-            self.skipTest("Cone geometry test requires xmipp_transform_geometry and mrcfile")
+            self.skipTest(
+                "Cone geometry test requires xmipp_transform_geometry and mrcfile"
+            )
 
         import mrcfile
         import numpy as np
@@ -540,7 +616,7 @@ class XmippConeGeometryTest(unittest.TestCase):
             particles[:, 2, :], reference[:, 2, :], reference
         )
         psi, flip, shifts = align_assignments(
-            particles, np.tile([2., 3.], (2, 1)), reference, assignments, reference
+            particles, np.tile([2.0, 3.0], (2, 1)), reference, assignments, reference
         )
         marker = np.zeros((9, 9), dtype=np.float32)
         marker[4, 5] = 2
@@ -565,12 +641,23 @@ class XmippConeGeometryTest(unittest.TestCase):
             metadata.write_text(
                 "# XMIPP_STAR_1 *\ndata_particles\nloop_\n"
                 " _image\n _anglePsi\n _flip\n _shiftX\n _shiftY\n"
-                + "\n".join(rows) + "\n"
+                + "\n".join(rows)
+                + "\n"
             )
             process = subprocess.run(
-                [program, "-i", str(metadata), "-o", str(output),
-                 "--apply_transform", "--interp", "linear"],
-                capture_output=True, text=True, timeout=60,
+                [
+                    program,
+                    "-i",
+                    str(metadata),
+                    "-o",
+                    str(output),
+                    "--apply_transform",
+                    "--interp",
+                    "linear",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
             )
             self.assertEqual(process.returncode, 0, process.stderr)
             with mrcfile.open(output) as aligned:
