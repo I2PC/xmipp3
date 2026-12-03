@@ -80,7 +80,7 @@ class ConeGroupingTest(unittest.TestCase):
 
     def test_deduplication_uses_symmetry_and_only_kept_references(self):
         import numpy as np
-        from xmippPyModules.coneGroupingTools.cone_grouping import deduplicate_with_symmetry
+        from xmippPyModules.coneGroupingTools.references import deduplicate_with_symmetry
 
         # With C2 these directions lie at 0, 5 and 10 degrees in the same sector.
         # The discarded middle direction must leave the final direction alone.
@@ -99,10 +99,10 @@ class ConeGroupingTest(unittest.TestCase):
 
     def test_alignment_transforms_each_assignment_from_the_original_particle(self):
         import numpy as np
-        from xmippPyModules.coneGroupingTools.cone_grouping import (
-            Assignments,
+        from xmippPyModules.coneGroupingTools.alignment import align_assignments
+        from xmippPyModules.coneGroupingTools.cone_grouping import Assignments
+        from xmippPyModules.coneGroupingTools.euler import (
             EulerAngles,
-            align_assignments,
             euler_zyz_to_matrix,
         )
 
@@ -202,11 +202,13 @@ class XmippConeSymmetryTest(unittest.TestCase):
 
     def test_tetrahedral_match_recovers_the_reference_orientation(self):
         import numpy as np
+        from xmippPyModules.coneGroupingTools.alignment import align_assignments
         from xmippPyModules.coneGroupingTools.cone_grouping import (
-            EulerAngles,
-            align_assignments,
-            euler_zyz_to_matrix,
             group_projection_directions,
+        )
+        from xmippPyModules.coneGroupingTools.euler import (
+            EulerAngles,
+            euler_zyz_to_matrix,
         )
         from xmippPyModules.coneGroupingTools.symmetry import generate_symmetries
 
@@ -237,7 +239,7 @@ class XmippConeSymmetryTest(unittest.TestCase):
             self.skipTest("Euler comparison requires the Xmipp Python binding")
         import numpy as np
         import xmippLib
-        from xmippPyModules.coneGroupingTools.cone_grouping import (
+        from xmippPyModules.coneGroupingTools.euler import (
             EulerAngles,
             euler_zyz_to_matrix,
         )
@@ -328,11 +330,13 @@ class XmippConeGeometryTest(unittest.TestCase):
 
         import mrcfile
         import numpy as np
+        from xmippPyModules.coneGroupingTools.alignment import align_assignments
         from xmippPyModules.coneGroupingTools.cone_grouping import (
-            EulerAngles,
-            align_assignments,
-            euler_zyz_to_matrix,
             group_projection_directions,
+        )
+        from xmippPyModules.coneGroupingTools.euler import (
+            EulerAngles,
+            euler_zyz_to_matrix,
         )
 
         particles = euler_zyz_to_matrix(
