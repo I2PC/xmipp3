@@ -91,22 +91,22 @@ def _best_reference_matches(
     return best_cosines, symmetry_indices
 
 
-def _determine_min_threshold(
+def _minimum_covering_cosine(
     directions: np.ndarray,
     references_sym: np.ndarray,
     *,
     consider_mirrors: bool,
     batch_size: int,
 ) -> float:
+    """Return the largest cosine cutoff that covers every direction."""
     worst_nearest_cosine = float("+inf")
     for _, _, best_cosines, _ in _iter_reference_matches(
         directions, references_sym, consider_mirrors, batch_size
     ):
-        # For each direction, select best reference, then keep the worst direction-reference pair
         batch_worst = best_cosines.max(axis=1).min()
         worst_nearest_cosine = min(worst_nearest_cosine, batch_worst)
 
-    return np.arccos(np.clip(worst_nearest_cosine, -1.0, 1.0))
+    return worst_nearest_cosine
 
 
 def group_projection_directions(
@@ -138,13 +138,15 @@ def group_projection_directions(
         Positive number of particles processed per batch.
     mode : {"nearest", "threshold", "min-threshold"}, optional
         Select the nearest reference or all references within the radius.
+        Min-threshold uses the smallest radius that covers every direction.
     angular_radius : float or None, optional
         Inclusive angular radius in radians, required only in threshold
         mode. Range: [0, pi/2] with antipodal equivalence, otherwise [0, pi].
+        Membership allows a small tolerance in cosine space for round-off.
     unassigned_policy : {"error", "nearest"}, optional
         In threshold mode, fail if any particle is uncovered or assign
         uncovered particles to their nearest reference. Nondefault values
-        are rejected in nearest mode.
+        are rejected outside threshold mode.
 
     Returns
     -------
@@ -191,18 +193,24 @@ def group_projection_directions(
         )
 
     if mode == "min-threshold":
-        angular_radius = _determine_min_threshold(
+        cosine_threshold = _minimum_covering_cosine(
             directions,
             references_sym,
             consider_mirrors=consider_mirrors,
             batch_size=batch_size,
         )
+        angular_radius = np.arccos(np.clip(cosine_threshold, -1.0, 1.0))
+    else:
+        # Allow round-off in the computed dot products at a fixed boundary.
+        roundoff = 8 * np.finfo(np.float64).eps
+        cosine_threshold = np.cos(angular_radius) - roundoff
 
     return _group_with_threshold(
         directions,
         references_sym,
         consider_mirrors,
         batch_size,
+        cosine_threshold=cosine_threshold,
         angular_radius=angular_radius,
         unassigned_policy=unassigned_policy,
     )
@@ -273,12 +281,14 @@ def _group_with_threshold(
     consider_mirrors: bool = True,
     batch_size: int = 1024,
     *,
+    cosine_threshold: float,
     angular_radius: float,
     unassigned_policy: str = "error",
 ) -> Assignments:
     """
-    Group each direction with every reference that is closer than an angular
-    radius (in radians), accounting for symmetry.
+    Group each direction with every reference that meets the cosine cutoff.
+
+    The angular radius is used only in the coverage error message.
     """
     n_particles = len(directions)
     chunks: list[Assignments] = []
@@ -295,7 +305,7 @@ def _group_with_threshold(
         nearest_groups = np.argmax(best_cosines, axis=1)
         nearest_distances[start:end] = angles[rows, nearest_groups]
 
-        membership = angles <= angular_radius
+        membership = best_cosines >= cosine_threshold
         missing = ~membership.any(axis=1)
         uncovered[start:end] = missing
         if unassigned_policy == "nearest":

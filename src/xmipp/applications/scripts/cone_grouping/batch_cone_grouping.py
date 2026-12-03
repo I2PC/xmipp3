@@ -245,7 +245,10 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--angular-radius-deg",
         type=float,
-        help="Inclusive angular radius in degrees, required in threshold mode (0 to 90)",
+        help=(
+            "Inclusive angular radius in degrees, required in threshold mode (0 to 90). "
+            "Membership allows for round-off at the cutoff."
+        ),
     )
     parser.add_argument(
         "--unassigned-policy",

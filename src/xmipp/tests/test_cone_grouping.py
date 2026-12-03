@@ -78,6 +78,64 @@ class ConeGroupingTest(unittest.TestCase):
         np.testing.assert_allclose(np.rad2deg(result.angular_distances), [45, 45, 0, 90])
         np.testing.assert_array_equal(result.fallback, [False, False, False, True])
 
+    def test_fixed_threshold_includes_the_angular_boundary(self):
+        import numpy as np
+        from xmippPyModules.coneGroupingTools.cone_grouping import group_projection_directions
+
+        azimuths = np.deg2rad([15.8999, 15.9, 15.9001])
+        directions = np.column_stack(
+            [np.cos(azimuths), np.sin(azimuths), np.zeros_like(azimuths)]
+        )
+        result = group_projection_directions(
+            directions,
+            np.eye(3)[:1],
+            np.eye(3)[None],
+            mode="threshold",
+            angular_radius=np.deg2rad(15.9),
+            unassigned_policy="nearest",
+        )
+
+        np.testing.assert_array_equal(result.particle_indices, [0, 1, 2])
+        np.testing.assert_array_equal(result.fallback, [False, False, True])
+
+    def test_zero_threshold_covers_identical_generated_directions(self):
+        import numpy as np
+        from xmippPyModules.coneGroupingTools.cone_grouping import group_projection_directions
+        from xmippPyModules.coneGroupingTools.references import generate_reference_orientations
+
+        _, matrices = generate_reference_orientations(100)
+        directions = matrices[:, 2, :]
+        result = group_projection_directions(
+            directions, directions, np.eye(3)[None], mode="threshold", angular_radius=0
+        )
+
+        np.testing.assert_array_equal(result.particle_indices, np.arange(100))
+        np.testing.assert_array_equal(result.group_indices, np.arange(100))
+        self.assertFalse(result.fallback.any())
+
+    def test_min_threshold_uses_the_minimum_covering_cutoff_across_batches(self):
+        import numpy as np
+        from xmippPyModules.coneGroupingTools.cone_grouping import group_projection_directions
+
+        # The first particle needs a 45-degree radius and belongs to both cones.
+        cutoff = np.sqrt(0.5)
+        just_outside = np.nextafter(cutoff, 0)
+        directions = np.array(
+            [
+                [cutoff, cutoff, 0],
+                [just_outside, np.sqrt(1 - just_outside**2), 0],
+                [1, 0, 0],
+            ]
+        )
+        result = group_projection_directions(
+            directions, np.eye(3)[:2], np.eye(3)[None], mode="min-threshold", batch_size=1
+        )
+
+        np.testing.assert_array_equal(result.particle_indices, [0, 0, 1, 2])
+        np.testing.assert_array_equal(result.group_indices, [0, 1, 1, 0])
+        self.assertAlmostEqual(np.rad2deg(result.angular_distances.max()), 45.0)
+        self.assertFalse(result.fallback.any())
+
     def test_deduplication_uses_symmetry_and_only_kept_references(self):
         import numpy as np
         from xmippPyModules.coneGroupingTools.references import deduplicate_with_symmetry
