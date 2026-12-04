@@ -209,7 +209,7 @@ class ClassMask:
         sampling,
         rel=None,
         lowpass=20.0,
-        frac=0.5,
+        frac=0.35, #0.5,
         dilate_frac=0.06,
         soft_frac=0.04,
         min_rel=0.5,
