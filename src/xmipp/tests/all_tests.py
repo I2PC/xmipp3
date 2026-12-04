@@ -27,4 +27,10 @@
 # **************************************************************************
 
 from test_binding import *
+from test_cone_grouping import (
+    ConeGroupingScriptTest,
+    ConeGroupingTest,
+    XmippConeGeometryTest,
+    XmippConeSymmetryTest,
+)
 from test_programs import *
