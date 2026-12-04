@@ -108,7 +108,7 @@ class ClassMask:
         return ClassMask._gblur(cov.float().mean(dim=1), 1.0).clamp(0.0, 1.0)
 
     @staticmethod
-    def _main_body_mask_t(
+    def _main_body_mask_t_old(
         g,
         frac=0.5,
         dilate_px=6,
@@ -116,16 +116,6 @@ class ClassMask:
         radius_frac=0.95,
         min_area_frac=0.01,
     ):
-        """
-        Máscara blanda del cuerpo principal.
-
-        g: (N,H,W), imagen filtrada y con contraste positivo.
-
-        Devuelve:
-            mask: (N,H,W)
-            ok:   (N,) bool
-        """
-
 
         N, H, W = g.shape
         disc = ClassMask._disc_t(H, W, radius_frac, g.device)
@@ -141,6 +131,51 @@ class ClassMask:
         return ClassMask._soft_dilate(
             comp, dilate_px, soft_px
         ), ok
+        
+        
+    @staticmethod
+    def _main_body_mask_t(
+        g,
+        frac_core=0.50,       # CAMBIO: umbral para localizar el núcleo
+        frac_grow=0.10,       # CAMBIO: umbral más bajo para permitir crecer
+        dilate_px=6,
+        soft_px=4,
+        radius_frac=0.95,
+        min_area_frac=0.01,
+    ):
+
+
+        N, H, W = g.shape
+        disc = ClassMask._disc_t(H, W, radius_frac, g.device)
+        bg = ClassMask._row_quantile(g[:, disc], 0.5).view(N, 1, 1)
+        sig = (g - bg).clamp_min(0.0) * disc
+        peak = ClassMask._row_quantile(sig[:, disc], 0.99).view(N, 1, 1)
+
+        # CAMBIO 1:
+        # Núcleo de señal intensa.
+        core = ((sig > frac_core * peak) & disc & (peak > 0))
+
+        # CAMBIO 2:
+        # Región más amplia donde se permite crecer.
+        allowed = ( (sig > frac_grow * peak) & disc & (peak > 0) )
+
+        # Semilla: máximo de cada average.
+        seed = torch.zeros(N, H * W, dtype=torch.bool, device=g.device)
+        seed[torch.arange(N, device=g.device), sig.reshape(N, -1).argmax(dim=1) ] = True
+
+        # CAMBIO 3:
+        # La semilla debe estar dentro del núcleo.
+        seed = seed.view(N, 1, H, W) & core.unsqueeze(1)
+
+        # CAMBIO 4:
+        # El crecimiento utiliza allowed, no core.
+        comp = ClassMask._grow(seed, allowed)
+        comp = ClassMask._fill_holes(comp)
+
+        ok = (comp.flatten(1).sum(dim=1) >= min_area_frac * H * W)
+        mask = ClassMask._soft_dilate(comp, dilate_px, soft_px)
+
+        return mask, ok
 
     # ------------------------------------------------------------------
     # Máscara principal: salida pública
@@ -153,7 +188,9 @@ class ClassMask:
         sampling,
         rel=None,
         lowpass=20.0,
-        frac=0.5,
+        #frac=0.5,
+        frac_core=0.50,       # CAMBIO: antes frac=0.5
+        frac_grow=0.10,       # CAMBIO: nuevo umbral de crecimiento
         dilate_frac=0.06,
         soft_frac=0.04,
         min_rel=0.5,
@@ -200,7 +237,9 @@ class ClassMask:
 
             soft, ok = self._main_body_mask_t(
                 lp[a:b],
-                frac=frac,
+                # frac=frac,
+                frac_core=frac_core,
+                frac_grow=frac_grow,
                 dilate_px=d,
                 soft_px=sft
             )
