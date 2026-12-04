@@ -93,7 +93,7 @@ class ClassMask:
                 r,
                 kernel_size=5,
                 stride=1,
-                padding=1
+                padding=2
             ) * a
 
             if it % 4 == 3 and bool((n == r).all()):
