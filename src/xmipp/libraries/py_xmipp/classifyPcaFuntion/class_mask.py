@@ -128,14 +128,14 @@ class ClassMask:
 
 
         N, H, W = g.shape
-        disc = ClassMask_disc_t(H, W, radius_frac, g.device)
-        bg = ClassMask_row_quantile(g[:, disc], 0.5).view(N, 1, 1)
+        disc = ClassMask._disc_t(H, W, radius_frac, g.device)
+        bg = ClassMask._row_quantile(g[:, disc], 0.5).view(N, 1, 1)
         sig = (g - bg).clamp_min(0.0) * disc
-        peak = ClassMask_row_quantile(sig[:, disc], 0.99).view(N, 1, 1)
+        peak = ClassMask._row_quantile(sig[:, disc], 0.99).view(N, 1, 1)
         hard = ((sig > frac * peak) & disc & (peak > 0)).unsqueeze(1)                    # (N,1,H,W)
         seed = torch.zeros(N, H * W, dtype=torch.bool, device=g.device)
         seed[torch.arange(N, device=g.device), sig.reshape(N, -1).argmax(dim=1)] = True
-        comp = ClassMask_fill_holes(_grow(seed.view(N, 1, H, W) & hard, hard))
+        comp = ClassMask._fill_holes(_grow(seed.view(N, 1, H, W) & hard, hard))
         ok = comp.flatten(1).sum(dim=1) >= min_area_frac * H * W
 
         return ClassMask._soft_dilate(
