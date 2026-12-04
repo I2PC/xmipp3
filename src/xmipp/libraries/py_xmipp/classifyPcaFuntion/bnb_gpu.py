@@ -538,6 +538,19 @@ class BnBgpu(Split):
                 mmap, iter, newCL, return_halves=True)
         else:
             clk = self.averages_createClasses(mmap, iter, newCL)
+        
+        #MASK    
+        if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
+            
+            res = torch.full((N,), float(20), device=imgs.device)
+            low_pass = self.gaussian_lowpass_filter_2D_adaptive(clk, res, sampling)
+            self.class_mask = ClassMask(gaussian_lowpass_filter=low_pass)
+            
+            mask_class = self.class_mask(clk, sampling)
+
+            clk = clk * mask_class
+            file_avg = "maskkk_%s.mrcs"%(iter+1)
+            self.save_images(mask_class.cpu().detach().numpy(), sampling, file_avg)
  
         if iter > 1:
             cut = 50
@@ -548,15 +561,6 @@ class BnBgpu(Split):
             boost = None
             clk = self.highpass_cosine_sharpen(clk, res_classes, sampling, factorR=boost)
         
-        self.class_mask = ClassMask()
-        
-        if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
-            
-            mask_class = self.class_mask(clk, sampling)
-
-            clk = clk * mask_class
-            file_avg = "maskkk_%s.mrcs"%(iter+1)
-            self.save_images(mask_class.cpu().detach().numpy(), sampling, file_avg)
  
         if iter < max(iterSplit + 1, st[3]):  # eliminar vacías y ordenar por tamaño (también durante la ventana de basura)
  

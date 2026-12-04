@@ -9,7 +9,7 @@
 import math
 import torch
 import torch.nn.functional as F
-from xmippPyModules.classifyPcaFuntion.bnb_gpu import BnBgpu
+# from xmippPyModules.classifyPcaFuntion.bnb_gpu import BnBgpu
 
 
 class ClassMask:
@@ -228,18 +228,19 @@ class ClassMask:
         bnb = BnBgpu(1)
         N, H, W = imgs.shape
 
-        res = torch.full(
-            (N,),
-            float(lowpass),
-            device=imgs.device
-        )
-
-        lp = bnb.gaussian_lowpass_filter(
-            imgs,
-            res,
-            sampling,
-            normalize=True
-        ).float()
+        # res = torch.full(
+        #     (N,),
+        #     float(lowpass),
+        #     device=imgs.device
+        # )
+        #
+        # lp = bnb.gaussian_lowpass_filter(
+        #     imgs,
+        #     res,
+        #     sampling,
+        #     normalize=True
+        # ).float()
+        lp = self.gaussian_lowpass_filter
 
         lp = lp * float(self.particle_contrast)
 
