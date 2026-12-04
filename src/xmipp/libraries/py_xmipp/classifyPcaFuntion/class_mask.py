@@ -157,7 +157,7 @@ class ClassMask:
 
         # CAMBIO 2:
         # Región más amplia donde se permite crecer.
-        allowed = ( (sig > frac_grow * peak) & disc & (peak > 0) )
+        allowed = ( (sig > frac_grow * peak) & disc & (peak > 0) ).unsqueeze(1)
 
         # Semilla: máximo de cada average.
         seed = torch.zeros(N, H * W, dtype=torch.bool, device=g.device)
