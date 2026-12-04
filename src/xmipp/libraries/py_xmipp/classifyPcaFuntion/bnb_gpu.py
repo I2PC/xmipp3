@@ -14,6 +14,7 @@ import math
 from xmippPyModules.classifyPcaFuntion.class_postprocess import ClassPostprocess
 from xmippPyModules.classifyPcaFuntion.clusterer import Clusterer
 from xmippPyModules.classifyPcaFuntion.split import Split
+from xmippPyModules.classifyPcaFuntion.class_mask import ClassMask
 import mrcfile
 import numpy as np
 
@@ -547,18 +548,15 @@ class BnBgpu(Split):
             boost = None
             clk = self.highpass_cosine_sharpen(clk, res_classes, sampling, factorR=boost)
         
+        self.class_mask = ClassMask()
+        
         if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
-            print("ENTROOOOO")
-            gaussian_mask = self.create_gaussian_mask(clk, sigma_gauss)
-            # mask_class = self.confidence_masks_classes(newCL, gaussian_mask) 
-            mask_class = self.contrast_histogram_mask(clk, gaussian_mask)
+            
+            mask_class = self.class_mask(clk, sampling)
+
+            clk = clk * mask_class
             file_avg = "maskkk_%s.mrcs"%(iter+1)
             self.save_images(mask_class.cpu().detach().numpy(), sampling, file_avg)
-            bg = torch.quantile(clk.flatten(1), 0.5, dim=1).view(-1, 1, 1)
-            # clk = bg + mask_class * (clk - bg) 
-            clk = clk * mask_class
-            # file_avg = "maskkk_%s.mrcs"%(iter+1)
-            # self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
  
         if iter < max(iterSplit + 1, st[3]):  # eliminar vacías y ordenar por tamaño (también durante la ventana de basura)
  
