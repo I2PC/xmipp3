@@ -97,8 +97,8 @@ class ClassMask:
 
         return r > 0.5
 
-    @classmethod
-    def _fill_holes(cls, m):
+    @staticmethod
+    def _fill_holes(m):
         """Rellena huecos del objeto."""
         border = torch.zeros_like(m)
         border[..., 0, :] = True
@@ -106,7 +106,7 @@ class ClassMask:
         border[..., :, 0] = True
         border[..., :, -1] = True
 
-        return ~cls._grow(border & ~m, ~m)
+        return ~ClassMask._grow(border & ~m, ~m)
 
     @staticmethod
     def _soft_dilate(m, d, s):
@@ -132,11 +132,12 @@ class ClassMask:
 
         cov = F.conv2d(m.float(), ker, padding=R)
 
-        return cls._gblur(cov.float().mean(dim=1), 1.0).clamp(0.0, 1.0)
+        return ClassMask._gblur(
+            cov.float().mean(dim=1), 1.0
+        ).clamp(0.0, 1.0)
 
-    @classmethod
+    @staticmethod
     def _main_body_mask_t(
-        cls,
         g,
         frac=0.5,
         dilate_px=6,
@@ -155,22 +156,22 @@ class ClassMask:
         """
         N, H, W = g.shape
 
-        disc = cls._disc_t(H, W, radius_frac, g.device)
+        disc = ClassMask._disc_t(
+            H, W, radius_frac, g.device
+        )
 
-        bg = cls._row_quantile(
+        bg = ClassMask._row_quantile(
             g[:, disc], 0.5
         ).view(N, 1, 1)
 
         sig = (g - bg).clamp_min(0.0) * disc
 
-        peak = cls._row_quantile(
+        peak = ClassMask._row_quantile(
             sig[:, disc], 0.99
         ).view(N, 1, 1)
 
         hard = (
-            (sig > frac * peak) &
-            disc &
-            (peak > 0)
+            (sig > frac * peak) & disc & (peak > 0)
         ).unsqueeze(1)
 
         seed = torch.zeros(
@@ -184,8 +185,8 @@ class ClassMask:
             sig.reshape(N, -1).argmax(dim=1)
         ] = True
 
-        comp = cls._fill_holes(
-            cls._grow(
+        comp = ClassMask._fill_holes(
+            ClassMask._grow(
                 seed.view(N, 1, H, W) & hard,
                 hard
             )
@@ -193,10 +194,8 @@ class ClassMask:
 
         ok = comp.flatten(1).sum(dim=1) >= min_area_frac * H * W
 
-        return cls._soft_dilate(
-            comp,
-            dilate_px,
-            soft_px
+        return ClassMask._soft_dilate(
+            comp, dilate_px, soft_px
         ), ok
 
     # ------------------------------------------------------------------
