@@ -3,9 +3,9 @@ from typing import NamedTuple
 
 import numpy as np
 import torch
-from xmippPyModules.gmmAverageTools.fourier_irls_estimator import JointIRLSFourier
-from xmippPyModules.gmmAverageTools.irls_estimator import IRLSMEstimator
-from xmippPyModules.gmmAverageTools.results import EstimatorResult
+from xmippPyModules.robustAveragingTools.fourier_irls_estimator import JointIRLSFourier
+from xmippPyModules.robustAveragingTools.irls_estimator import IRLSMEstimator
+from xmippPyModules.robustAveragingTools.results import EstimatorResult
 
 
 class ImageData(NamedTuple):

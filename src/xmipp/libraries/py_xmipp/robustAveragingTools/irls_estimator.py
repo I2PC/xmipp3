@@ -1,6 +1,6 @@
 import torch
-from xmippPyModules.gmmAverageTools.results import EstimatorResult
-from xmippPyModules.gmmAverageTools.weights import WeightFunction
+from xmippPyModules.robustAveragingTools.results import EstimatorResult
+from xmippPyModules.robustAveragingTools.weights import WeightFunction
 
 
 class IRLSMEstimator:

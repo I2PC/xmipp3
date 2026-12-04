@@ -1,8 +1,8 @@
 from typing import Literal
 
 import torch
-from xmippPyModules.gmmAverageTools.irls_estimator import IRLSMEstimator
-from xmippPyModules.gmmAverageTools.results import EstimatorResult
+from xmippPyModules.robustAveragingTools.irls_estimator import IRLSMEstimator
+from xmippPyModules.robustAveragingTools.results import EstimatorResult
 
 WeightApproach = Literal["per-image", "per-coefficient"]
 

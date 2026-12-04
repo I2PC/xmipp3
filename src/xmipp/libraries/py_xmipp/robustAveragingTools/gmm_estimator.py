@@ -1,9 +1,9 @@
 from collections.abc import Callable
 
 import torch
-from xmippPyModules.gmmAverageTools.results import EstimatorResult
-from xmippPyModules.gmmAverageTools.torch_gaussian_mixture import TorchGaussianMixture
-from xmippPyModules.gmmAverageTools.utils import weighted_average
+from xmippPyModules.robustAveragingTools.results import EstimatorResult
+from xmippPyModules.robustAveragingTools.torch_gaussian_mixture import TorchGaussianMixture
+from xmippPyModules.robustAveragingTools.utils import weighted_average
 
 MIN_ELEMENTS_FOR_GMM = 50
 DEFAULT_BAD_WEIGHT = 0.05

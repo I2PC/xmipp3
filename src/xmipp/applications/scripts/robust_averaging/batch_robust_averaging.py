@@ -13,30 +13,30 @@ import numpy as np
 import pandas as pd
 import starfile
 import torch
-from xmippPyModules.gmmAverageTools.admm_estimator import ADMMEstimator
-from xmippPyModules.gmmAverageTools.data import (
+from xmippPyModules.robustAveragingTools.admm_estimator import ADMMEstimator
+from xmippPyModules.robustAveragingTools.data import (
     MDL_ITEM_ID_COLUMN,
     MDL_REF_COLUMN,
     read_images,
 )
-from xmippPyModules.gmmAverageTools.fourier_irls_estimator import (
+from xmippPyModules.robustAveragingTools.fourier_irls_estimator import (
     JointIRLSFourier,
     WeightApproach,
 )
 
 # Import estimator types
-from xmippPyModules.gmmAverageTools.gmm_estimator import RecursiveGMMEstimator
-from xmippPyModules.gmmAverageTools.irls_estimator import IRLSMEstimator
+from xmippPyModules.robustAveragingTools.gmm_estimator import RecursiveGMMEstimator
+from xmippPyModules.robustAveragingTools.irls_estimator import IRLSMEstimator
 
 # Utilities: masks, weighted averages
-from xmippPyModules.gmmAverageTools.masks import (
+from xmippPyModules.robustAveragingTools.masks import (
     create_circular_mask,
     create_lowpass_rfft_mask,
 )
-from xmippPyModules.gmmAverageTools.utils import weighted_average
+from xmippPyModules.robustAveragingTools.utils import weighted_average
 
 # Import weight and distance functions
-from xmippPyModules.gmmAverageTools.weights import (
+from xmippPyModules.robustAveragingTools.weights import (
     calculate_beta_auto,
     smooth_redescending_weights_modulus,
     smooth_redescending_weights_norm,
@@ -184,7 +184,7 @@ class ClassProcessingResults:
 
 def build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Robust estimation pipeline for 2D classes",
+        description="Robust averaging for 2D classes",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
 

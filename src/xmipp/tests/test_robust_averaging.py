@@ -9,17 +9,17 @@ from unittest.mock import patch
 
 SCRIPT = (
     Path(__file__).resolve().parents[1]
-    / "applications/scripts/gmm_average_estimation/batch_gmm_average_estimation.py"
+    / "applications/scripts/robust_averaging/batch_robust_averaging.py"
 )
 
 
 def require_dependencies(*modules):
     missing = [name for name in modules if importlib.util.find_spec(name) is None]
     if missing:
-        raise unittest.SkipTest(f"Missing GMM test dependencies: {', '.join(missing)}")
+        raise unittest.SkipTest(f"Missing robust averaging test dependencies: {', '.join(missing)}")
 
 
-class GmmAverageScriptTest(unittest.TestCase):
+class RobustAveragingScriptTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         require_dependencies("mrcfile", "numpy", "pandas", "starfile", "torch")
@@ -38,7 +38,7 @@ class GmmAverageScriptTest(unittest.TestCase):
         import mrcfile
         import numpy as np
         import pandas as pd
-        from xmippPyModules.gmmAverageTools.data import read_images
+        from xmippPyModules.robustAveragingTools.data import read_images
 
         image = np.arange(15, dtype=np.float32).reshape(3, 5)
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -60,7 +60,7 @@ class GmmAverageScriptTest(unittest.TestCase):
         import mrcfile
         import numpy as np
         import pandas as pd
-        from xmippPyModules.gmmAverageTools.data import read_images
+        from xmippPyModules.robustAveragingTools.data import read_images
 
         with tempfile.TemporaryDirectory() as tmpdir:
             stack = Path(tmpdir) / "particle.mrc"
@@ -317,7 +317,7 @@ class GmmAverageScriptTest(unittest.TestCase):
         import pandas as pd
 
         with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
-            from batch_gmm_average_estimation import write_weights_to_dataframe
+            from batch_robust_averaging import write_weights_to_dataframe
 
         output = pd.DataFrame(
             {
@@ -367,7 +367,7 @@ class RecursiveGmmTest(unittest.TestCase):
 
     def test_separated_outliers_get_lower_weights_and_less_influence(self):
         import torch
-        from xmippPyModules.gmmAverageTools.gmm_estimator import RecursiveGMMEstimator
+        from xmippPyModules.robustAveragingTools.gmm_estimator import RecursiveGMMEstimator
 
         clean = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
         # Interleave outliers so their weights must be returned in input order.
@@ -392,7 +392,7 @@ class RecursiveGmmTest(unittest.TestCase):
 
     def test_degeneracy_is_checked_only_on_the_final_iteration(self):
         import torch
-        from xmippPyModules.gmmAverageTools.gmm_estimator import RecursiveGMMEstimator
+        from xmippPyModules.robustAveragingTools.gmm_estimator import RecursiveGMMEstimator
 
         distances = torch.linspace(0.0, 1.0, 80)
         distances[::5] += 8.0
@@ -419,7 +419,7 @@ class RecursiveGmmTest(unittest.TestCase):
 
     def test_constant_distances_fall_back_to_the_ordinary_mean(self):
         import torch
-        from xmippPyModules.gmmAverageTools.gmm_estimator import RecursiveGMMEstimator
+        from xmippPyModules.robustAveragingTools.gmm_estimator import RecursiveGMMEstimator
 
         reference = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
         # Both offsets are equally far from the initial reference, but the mean shifts.
@@ -440,7 +440,7 @@ class IrlsSolverTest(unittest.TestCase):
 
     def test_irls_recovers_the_weighted_least_squares_estimate_with_ctf(self):
         import torch
-        from xmippPyModules.gmmAverageTools.irls_estimator import IRLSMEstimator
+        from xmippPyModules.robustAveragingTools.irls_estimator import IRLSMEstimator
 
         images = torch.tensor(
             [
@@ -463,9 +463,9 @@ class IrlsSolverTest(unittest.TestCase):
 
     def test_fourier_mask_limits_weighting_and_preserves_full_bandwidth(self):
         import torch
-        from xmippPyModules.gmmAverageTools.fourier_irls_estimator import JointIRLSFourier
-        from xmippPyModules.gmmAverageTools.irls_estimator import IRLSMEstimator
-        from xmippPyModules.gmmAverageTools.masks import create_lowpass_rfft_mask
+        from xmippPyModules.robustAveragingTools.fourier_irls_estimator import JointIRLSFourier
+        from xmippPyModules.robustAveragingTools.irls_estimator import IRLSMEstimator
+        from xmippPyModules.robustAveragingTools.masks import create_lowpass_rfft_mask
 
         phase = torch.arange(7, dtype=torch.float64) * (2 * torch.pi / 7)
         low = phase.cos().repeat(3, 1)
@@ -490,9 +490,9 @@ class IrlsSolverTest(unittest.TestCase):
         from functools import partial
 
         import torch
-        from xmippPyModules.gmmAverageTools.fourier_irls_estimator import JointIRLSFourier
-        from xmippPyModules.gmmAverageTools.irls_estimator import IRLSMEstimator
-        from xmippPyModules.gmmAverageTools.weights import smooth_redescending_weights_modulus
+        from xmippPyModules.robustAveragingTools.fourier_irls_estimator import JointIRLSFourier
+        from xmippPyModules.robustAveragingTools.irls_estimator import IRLSMEstimator
+        from xmippPyModules.robustAveragingTools.weights import smooth_redescending_weights_modulus
 
         image = torch.arange(15.0).reshape(3, 5)
         irls = IRLSMEstimator(
@@ -507,9 +507,9 @@ class IrlsSolverTest(unittest.TestCase):
 
     def test_masked_fourier_prior_uses_inferred_full_spectrum_variance(self):
         import torch
-        from xmippPyModules.gmmAverageTools.fourier_irls_estimator import JointIRLSFourier
-        from xmippPyModules.gmmAverageTools.irls_estimator import IRLSMEstimator
-        from xmippPyModules.gmmAverageTools.masks import create_lowpass_rfft_mask
+        from xmippPyModules.robustAveragingTools.fourier_irls_estimator import JointIRLSFourier
+        from xmippPyModules.robustAveragingTools.irls_estimator import IRLSMEstimator
+        from xmippPyModules.robustAveragingTools.masks import create_lowpass_rfft_mask
 
         impulse = torch.zeros((3, 5), dtype=torch.float64)
         impulse[0, 0] = 1.0
@@ -535,9 +535,9 @@ class AdmmSolverTest(unittest.TestCase):
 
     def test_admm_recovers_the_common_weighted_mean(self):
         import torch
-        from xmippPyModules.gmmAverageTools.admm_estimator import ADMMEstimator
-        from xmippPyModules.gmmAverageTools.fourier_irls_estimator import JointIRLSFourier
-        from xmippPyModules.gmmAverageTools.irls_estimator import IRLSMEstimator
+        from xmippPyModules.robustAveragingTools.admm_estimator import ADMMEstimator
+        from xmippPyModules.robustAveragingTools.fourier_irls_estimator import JointIRLSFourier
+        from xmippPyModules.robustAveragingTools.irls_estimator import IRLSMEstimator
 
         first = torch.arange(15, dtype=torch.float64).reshape(3, 5)
         second = first.flip(-1) + 5

@@ -27,9 +27,9 @@
 # **************************************************************************
 
 from test_binding import *
-from test_gmm_average_estimation import (
+from test_robust_averaging import (
     AdmmSolverTest,
-    GmmAverageScriptTest,
+    RobustAveragingScriptTest,
     IrlsSolverTest,
     RecursiveGmmTest,
 )
