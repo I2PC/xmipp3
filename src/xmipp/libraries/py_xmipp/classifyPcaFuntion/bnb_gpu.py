@@ -541,7 +541,7 @@ class BnBgpu(Split):
         
         #MASK    
         if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
-            
+            N, H, W = clk.shape
             res = torch.full((N,), float(20), device=imgs.device)
             low_pass = self.gaussian_lowpass_filter_2D_adaptive(clk, res, sampling)
             self.class_mask = ClassMask(gaussian_lowpass_filter=low_pass)
