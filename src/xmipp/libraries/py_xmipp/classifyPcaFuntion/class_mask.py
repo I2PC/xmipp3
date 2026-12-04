@@ -225,7 +225,7 @@ class ClassMask:
         Devuelve:
             out: (N,H,W), máscara en [0,1].
         """
-        bnb = BnBgpu(1)
+        # bnb = BnBgpu(1)
         N, H, W = imgs.shape
 
         # res = torch.full(
