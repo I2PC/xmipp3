@@ -550,7 +550,7 @@ class BnBgpu(Split):
 
             clk = clk * mask_class
             file_avg = "maskkk_%s.mrcs"%(iter+1)
-            self.save_images(self.class_mask.cpu().detach().numpy(), sampling, file_avg)
+            self.save_images(low_pass.cpu().detach().numpy(), sampling, file_avg)
  
         if iter > 1:
             cut = 50
