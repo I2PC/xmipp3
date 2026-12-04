@@ -85,16 +85,16 @@ class ClassMask:
         r = seed.float() * a
 
         for it in range(r.shape[-1] + r.shape[-2]):
-            # n = torch.maximum(
-            #     F.max_pool2d(r, (1, 3), 1, (0, 1)),
-            #     F.max_pool2d(r, (3, 1), 1, (1, 0))
-            # ) * a
-            n = F.max_pool2d(
-                r,
-                kernel_size=5,
-                stride=1,
-                padding=2
+            n = torch.maximum(
+                F.max_pool2d(r, (1, 3), 1, (0, 1)),
+                F.max_pool2d(r, (3, 1), 1, (1, 0))
             ) * a
+            # n = F.max_pool2d(
+            #     r,
+            #     kernel_size=5,
+            #     stride=1,
+            #     padding=2
+            # ) * a
 
             if it % 4 == 3 and bool((n == r).all()):
                 break
