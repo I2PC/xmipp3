@@ -27,4 +27,10 @@
 # **************************************************************************
 
 from test_binding import *
+from test_robust_averaging import (
+    AdmmSolverTest,
+    RobustAveragingScriptTest,
+    IrlsSolverTest,
+    RecursiveGmmTest,
+)
 from test_programs import *
