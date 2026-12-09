@@ -452,65 +452,65 @@ class BnBgpu(Split):
                     if P is not None and P.shape[0] >= 3 * min(P.shape[1], self.split_dims))
         n_pos, max_score, no_cut, n_rejected, sims_log = 0, 0.0, 0, 0, []
  
-        if is_split_iter:
-            # el score se evalúa siempre (da información aunque no queden huecos); solo se divide si hay huecos
-            scores, axes = self.split_score(newProj)
-            if scores is not None:
-                scores[:classes] = scores[:classes].masked_fill(prev_junk, 0.0)   # basura no se divide
-                n_pos = int((scores[:classes] > 0).sum())
-                max_score = float(scores[:classes].max())
- 
-                # con el filtro de consistencia hay que mirar más candidatas que huecos
-                mult = 3 if split_max_sim is not None else 1
-                k_top = min(n_pos, classes, mult * len(split_slots))
-                if k_top > 0:
-                    top_sc, top_idx = torch.topk(scores[:classes], k_top)
-                else:
-                    top_sc, top_idx = scores.new_zeros(0), scores.new_zeros(0, dtype=torch.long)
- 
-                cand = []                                   # [score, clase, labels, similitud entre hijas]
-                for sc, n in zip(top_sc.tolist(), top_idx.tolist()):
-                    if sc <= 0:
-                        break
-                    # print(newProj[n].shape)
-                    # exit()
-                    labels = self._split_labels(newProj[n][:, :5])
-                    if labels is None:
-                        no_cut += 1
-                        continue
-                    cand.append([sc, n, labels, None])
- 
-                # filtro de consistencia: un split solo se acepta si sus hijas son distinguibles con la misma
-                # medida (invariante a giro y shift) que luego usa el cluster; si no, el cluster lo deshará
-                if split_max_sim is not None and cand:
-                    sims = self.split_children_similarity([(newCL[c[1]], c[2]) for c in cand], sampling)
-                    for c, sm in zip(cand, sims.tolist()):
-                        c[3] = sm
-                    sims_log = [round(c[3], 2) for c in cand[:12]]
-                    n_rejected = sum(1 for c in cand if c[3] >= split_max_sim)
-                    cand = [c for c in cand if c[3] < split_max_sim]
- 
-                for sc, n, labels, sm in cand:
-                    if not split_slots:
-                        break
-                    dst = split_slots.pop(0)
-                    imgs, Pn = newCL[n], newProj[n]
-                    newCL[dst], newProj[dst] = imgs[labels == 1], Pn[labels == 1]
-                    newCL[n], newProj[n] = imgs[labels == 0], Pn[labels == 0]
-                    fresh_mask[n] = True
-                    fresh_mask[dst] = True
-                    split_done.append((n, dst, sc, int((labels == 0).sum()), int((labels == 1).sum()), sm))
- 
-        if self.verbose and is_split_iter:
-            print(f"[split] iter {iter}: huecos {n_slots_split} | clases con partículas suficientes {n_big}"
-                  f" | con exceso de varianza {n_pos} (score máx {max_score:.1f}) | divididas {len(split_done)}"
-                  f"{' | sin corte válido ' + str(no_cut) if no_cut else ''}"
-                  f"{' | descartadas por hijas casi iguales ' + str(n_rejected) if n_rejected else ''}", flush=True)
-            if sims_log:
-                print(f"        similitud entre hijas de las candidatas (umbral {split_max_sim}): {sims_log}", flush=True)
-            for n, dst, sc, a, b, sm in split_done[:10]:
-                tail = f" | sim hijas {sm:.2f}" if sm is not None else ""
-                print(f"        clase {n} ({a + b} part.) -> {a} + {b} (nueva en {dst}) | score {sc:.1f}{tail}", flush=True)
+        # if is_split_iter:
+        #     # el score se evalúa siempre (da información aunque no queden huecos); solo se divide si hay huecos
+        #     scores, axes = self.split_score(newProj)
+        #     if scores is not None:
+        #         scores[:classes] = scores[:classes].masked_fill(prev_junk, 0.0)   # basura no se divide
+        #         n_pos = int((scores[:classes] > 0).sum())
+        #         max_score = float(scores[:classes].max())
+        #
+        #         # con el filtro de consistencia hay que mirar más candidatas que huecos
+        #         mult = 3 if split_max_sim is not None else 1
+        #         k_top = min(n_pos, classes, mult * len(split_slots))
+        #         if k_top > 0:
+        #             top_sc, top_idx = torch.topk(scores[:classes], k_top)
+        #         else:
+        #             top_sc, top_idx = scores.new_zeros(0), scores.new_zeros(0, dtype=torch.long)
+        #
+        #         cand = []                                   # [score, clase, labels, similitud entre hijas]
+        #         for sc, n in zip(top_sc.tolist(), top_idx.tolist()):
+        #             if sc <= 0:
+        #                 break
+        #             # print(newProj[n].shape)
+        #             # exit()
+        #             labels = self._split_labels(newProj[n][:, :5])
+        #             if labels is None:
+        #                 no_cut += 1
+        #                 continue
+        #             cand.append([sc, n, labels, None])
+        #
+        #         # filtro de consistencia: un split solo se acepta si sus hijas son distinguibles con la misma
+        #         # medida (invariante a giro y shift) que luego usa el cluster; si no, el cluster lo deshará
+        #         if split_max_sim is not None and cand:
+        #             sims = self.split_children_similarity([(newCL[c[1]], c[2]) for c in cand], sampling)
+        #             for c, sm in zip(cand, sims.tolist()):
+        #                 c[3] = sm
+        #             sims_log = [round(c[3], 2) for c in cand[:12]]
+        #             n_rejected = sum(1 for c in cand if c[3] >= split_max_sim)
+        #             cand = [c for c in cand if c[3] < split_max_sim]
+        #
+        #         for sc, n, labels, sm in cand:
+        #             if not split_slots:
+        #                 break
+        #             dst = split_slots.pop(0)
+        #             imgs, Pn = newCL[n], newProj[n]
+        #             newCL[dst], newProj[dst] = imgs[labels == 1], Pn[labels == 1]
+        #             newCL[n], newProj[n] = imgs[labels == 0], Pn[labels == 0]
+        #             fresh_mask[n] = True
+        #             fresh_mask[dst] = True
+        #             split_done.append((n, dst, sc, int((labels == 0).sum()), int((labels == 1).sum()), sm))
+        #
+        # if self.verbose and is_split_iter:
+        #     print(f"[split] iter {iter}: huecos {n_slots_split} | clases con partículas suficientes {n_big}"
+        #           f" | con exceso de varianza {n_pos} (score máx {max_score:.1f}) | divididas {len(split_done)}"
+        #           f"{' | sin corte válido ' + str(no_cut) if no_cut else ''}"
+        #           f"{' | descartadas por hijas casi iguales ' + str(n_rejected) if n_rejected else ''}", flush=True)
+        #     if sims_log:
+        #         print(f"        similitud entre hijas de las candidatas (umbral {split_max_sim}): {sims_log}", flush=True)
+        #     for n, dst, sc, a, b, sm in split_done[:10]:
+        #         tail = f" | sim hijas {sm:.2f}" if sm is not None else ""
+        #         print(f"        clase {n} ({a + b} part.) -> {a} + {b} (nueva en {dst}) | score {sc:.1f}{tail}", flush=True)
  
         # ---- cuándo se hace el cluster de averages ----
         # - antes de una iteración de split (los huecos que libere se rellenan con splits; las clases recién
@@ -643,23 +643,23 @@ class BnBgpu(Split):
                           f"Sube junk_top_max o pool_cap.", flush=True)
  
         # ---- at_fill: si aún faltan clases para final_classes, dividir las más pobladas ----
-        n_pop = 0
-        if at_fill and fill_to_final:
-            n_left = max(0, final_classes - clk.shape[0])
-            if n_left > 0:
-                clk, sizes, junk_flags, slot_of, n_pop = self.fill_by_population(
-                    clk, sizes, junk_flags, slot_of, newCL, newProj, n_left, sampling, min_child=min_child)
-            if self.verbose:
-                msg = f"[fill] iter {iter}: huecos tras cluster y basura {n_left} | clases divididas por población {n_pop}"
-                if clk.shape[0] < final_classes:
-                    msg += f" | NO se alcanza final_classes ({clk.shape[0]}/{final_classes})"
-                print(msg, flush=True)
-        del pool_imgs, pool_proj
- 
-        if self.verbose:
-            print(f"[iter {iter:2d}] clases {classes} -> {clk.shape[0]} | divididas {len(split_done)}"
-                  f" | fusionadas {n_merged} | clases basura {int(junk_flags.sum())}"
-                  f" (nuevas {n_junk_new}) | rellenadas {n_pop} | partículas en pool {pool_n}", flush=True)
+        # n_pop = 0
+        # if at_fill and fill_to_final:
+        #     n_left = max(0, final_classes - clk.shape[0])
+        #     if n_left > 0:
+        #         clk, sizes, junk_flags, slot_of, n_pop = self.fill_by_population(
+        #             clk, sizes, junk_flags, slot_of, newCL, newProj, n_left, sampling, min_child=min_child)
+        #     if self.verbose:
+        #         msg = f"[fill] iter {iter}: huecos tras cluster y basura {n_left} | clases divididas por población {n_pop}"
+        #         if clk.shape[0] < final_classes:
+        #             msg += f" | NO se alcanza final_classes ({clk.shape[0]}/{final_classes})"
+        #         print(msg, flush=True)
+        # del pool_imgs, pool_proj
+        #
+        # if self.verbose:
+        #     print(f"[iter {iter:2d}] clases {classes} -> {clk.shape[0]} | divididas {len(split_done)}"
+        #           f" | fusionadas {n_merged} | clases basura {int(junk_flags.sum())}"
+        #           f" (nuevas {n_junk_new}) | rellenadas {n_pop} | partículas en pool {pool_n}", flush=True)
  
         # Desde st[3] no se reordena ni se eliminan clases. Una clase que se queda sin partículas conservaría
         # una imagen de ceros, y con la distancia normalizada una referencia cero queda siempre a distancia 1
