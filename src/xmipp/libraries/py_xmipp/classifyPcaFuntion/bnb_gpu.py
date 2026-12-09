@@ -472,9 +472,9 @@ class BnBgpu(Split):
                 for sc, n in zip(top_sc.tolist(), top_idx.tolist()):
                     if sc <= 0:
                         break
-                    print(newProj[n].shape)
-                    exit()
-                    labels = self._split_labels(newProj[n])
+                    # print(newProj[n].shape)
+                    # exit()
+                    labels = self._split_labels(newProj[n][:, :5])
                     if labels is None:
                         no_cut += 1
                         continue
