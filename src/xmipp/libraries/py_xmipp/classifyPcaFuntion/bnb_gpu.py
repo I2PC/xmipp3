@@ -589,7 +589,7 @@ class BnBgpu(Split):
         if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
             
             
-            mask_class = self.contrast_dominant_mask(clk, window=5, contrast_percentile=80, intensity_percentile=80, smooth_sigma=1.0)
+            mask_class = self.contrast_dominant_mask(clk, window=5, contrast_percentile=90, intensity_percentile=90, smooth_sigma=1.0)
 
             # clk = clk * mask_class
             
