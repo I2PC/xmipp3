@@ -600,9 +600,12 @@ class BnBgpu(Split):
             #
             # mask_class = self.class_mask(clk, sampling)
         
+            file_avg = "avg_%s.mrcs"%(iter+1)
+            self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
+        
             clk = clk * mask_class
-            file_avg = "maskkk_%s.mrcs"%(iter+1)
-            self.save_images(mask_class.cpu().detach().numpy(), sampling, file_avg)
+            file_mask = "maskkk_%s.mrcs"%(iter+1)
+            self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
         
  
         # ---- cluster de averages iguales (referencias de la siguiente iteración) ----
