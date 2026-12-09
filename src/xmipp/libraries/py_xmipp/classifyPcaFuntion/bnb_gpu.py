@@ -586,17 +586,17 @@ class BnBgpu(Split):
         #     clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
         #                                             intensity_percentile=50, smooth_sigma=1.0)
         
-        if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
-            N, H, W = clk.shape
-            res = torch.full((N,), float(20), device=clk.device)
-            low_pass = self.gaussian_lowpass_filter_2D_adaptive(clk, res, sampling)
-            self.class_mask = ClassMask(gaussian_lowpass_filter=low_pass)
-            
-            mask_class = self.class_mask(clk, sampling)
-
-            clk = clk * mask_class
-            file_avg = "maskkk_%s.mrcs"%(iter+1)
-            self.save_images(mask_class.cpu().detach().numpy(), sampling, file_avg)
+        # if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
+        #     N, H, W = clk.shape
+        #     res = torch.full((N,), float(20), device=clk.device)
+        #     low_pass = self.gaussian_lowpass_filter_2D_adaptive(clk, res, sampling)
+        #     self.class_mask = ClassMask(gaussian_lowpass_filter=low_pass)
+        #
+        #     mask_class = self.class_mask(clk, sampling)
+        #
+        #     clk = clk * mask_class
+        #     file_avg = "maskkk_%s.mrcs"%(iter+1)
+        #     self.save_images(mask_class.cpu().detach().numpy(), sampling, file_avg)
 
  
         if 2 < iter < st[3] + 2:
