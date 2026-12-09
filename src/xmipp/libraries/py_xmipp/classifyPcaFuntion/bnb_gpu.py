@@ -1243,9 +1243,9 @@ class BnBgpu(Split):
         # contrast_thresh = torch.quantile(contrast_score.reshape(N, -1), contrast_percentile / 100.0, dim=1).view(N, 1, 1, 1)
         # intensity_thresh = torch.quantile(intensity_score.reshape(N, -1), intensity_percentile / 100.0, dim=1 ).view(N, 1, 1, 1)
         
-        contrast_thresh = self.otsu_threshold(contrast_score.reshape(N, -1)).view(N, 1, 1, 1)
+        contrast_thresh = robust_threshold(contrast_score.reshape(N, -1), k=2.5).view(N, 1, 1, 1)
 
-        intensity_thresh = self.otsu_threshold(intensity_score.reshape(N, -1)).view(N, 1, 1, 1)
+        intensity_thresh = robust_threshold(intensity_score.reshape(N, -1), k=1.0).view(N, 1, 1, 1)
     
         # === 4. Máscara ===
         mask = ((contrast_score > contrast_thresh) & (intensity_score > intensity_thresh)).float()
@@ -1274,6 +1274,12 @@ class BnBgpu(Split):
             )
     
         return mask.squeeze(1)
+    
+    @staticmethod
+    def robust_threshold(x, k=2.5):
+        med = x.median(dim=1, keepdim=True).values
+        mad = (x - med).abs().median(dim=1, keepdim=True).values
+        return med + k * 1.4826 * mad
     
     @staticmethod
     def otsu_threshold(x, bins=256):
