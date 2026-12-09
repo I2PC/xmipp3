@@ -1239,18 +1239,19 @@ class BnBgpu(Split):
         # contrast_score = ((imgs - mean_global).abs() / std_global)
         # === 3. Intensidad global normalizada ===
         intensity_score = ((imgs - mean_global) / std_global)
+        mask = (intensity_score > 1.5).float()
     
         # contrast_thresh = torch.quantile(contrast_score.reshape(N, -1), contrast_percentile / 100.0, dim=1).view(N, 1, 1, 1)
         # intensity_thresh = torch.quantile(intensity_score.reshape(N, -1), intensity_percentile / 100.0, dim=1 ).view(N, 1, 1, 1)
         
         # contrast_thresh = self.robust_threshold(contrast_score.reshape(N, -1), k=2.5).view(N, 1, 1, 1)
 
-        # intensity_thresh = self.robust_threshold(intensity_score.reshape(N, -1), k=1.0).view(N, 1, 1, 1)
-        intensity_thresh = self.otsu_threshold(intensity_score.reshape(N, -1)).view(N, 1, 1, 1)
+        # intensity_thresh = self.robust_threshold(intensity_score.reshape(N, -1), k=3.0).view(N, 1, 1, 1)
+        # intensity_thresh = self.otsu_threshold(intensity_score.reshape(N, -1)).view(N, 1, 1, 1)
     
         # === 4. Máscara ===
         # mask = ((contrast_score > contrast_thresh) & (intensity_score > intensity_thresh)).float()
-        mask = (intensity_score > intensity_thresh).float()
+        # mask = (intensity_score > intensity_thresh).float()
     
         # === 5. Suavizado gaussiano ===
         if smooth_sigma > 0:
