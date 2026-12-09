@@ -589,8 +589,7 @@ class BnBgpu(Split):
         if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
             
             
-            mask_class = self.contrast_dominant_mask_global(clk, contrast_percentile=80,
-                                                    intensity_percentile=50, smooth_sigma=1.0)
+            mask_class = self.contrast_dominant_mask_global(clk, smooth_sigma=1.0)
             # clk = clk * mask_class
             
             # N, H, W = clk.shape
@@ -1226,44 +1225,30 @@ class BnBgpu(Split):
         return mask.squeeze(1)  # [N, H, W]
     
     @torch.no_grad()
-    def contrast_dominant_mask_global(self, imgs, contrast_percentile=80, intensity_percentile=80, smooth_sigma=1.0):
+    # def contrast_dominant_mask_global(self, imgs, contrast_percentile=80, intensity_percentile=80, smooth_sigma=1.0):
+    def contrast_dominant_mask_global(self, imgs, smooth_sigma=1.0):
         
         N, H, W = imgs.shape
         imgs = imgs.float().unsqueeze(1)
     
         # === 1. Estadísticas globales ===
         mean_global = imgs.mean(dim=(2, 3), keepdim=True)
-        std_global = imgs.std(
-            dim=(2, 3), keepdim=True
-        ).clamp_min(1e-6)
+        std_global = imgs.std(dim=(2, 3), keepdim=True).clamp_min(1e-6)
     
         # === 2. Contraste global normalizado ===
-        contrast_score = (
-            (imgs - mean_global).abs() / std_global
-        )
-    
-        contrast_thresh = torch.quantile(
-            contrast_score.reshape(N, -1),
-            contrast_percentile / 100.0,
-            dim=1
-        ).view(N, 1, 1, 1)
-    
+        contrast_score = ((imgs - mean_global).abs() / std_global)
         # === 3. Intensidad global normalizada ===
-        intensity_score = (
-            (imgs - mean_global) / std_global
-        )
+        intensity_score = ((imgs - mean_global) / std_global)
     
-        intensity_thresh = torch.quantile(
-            intensity_score.reshape(N, -1),
-            intensity_percentile / 100.0,
-            dim=1
-        ).view(N, 1, 1, 1)
+        # contrast_thresh = torch.quantile(contrast_score.reshape(N, -1), contrast_percentile / 100.0, dim=1).view(N, 1, 1, 1)
+        # intensity_thresh = torch.quantile(intensity_score.reshape(N, -1), intensity_percentile / 100.0, dim=1 ).view(N, 1, 1, 1)
+        
+        contrast_thresh = self.otsu_threshold(contrast_score.reshape(N, -1)).view(N, 1, 1, 1)
+
+        intensity_thresh = self.otsu_threshold(intensity_score.reshape(N, -1)).view(N, 1, 1, 1)
     
         # === 4. Máscara ===
-        mask = (
-            (contrast_score > contrast_thresh) &
-            (intensity_score > intensity_thresh)
-        ).float()
+        mask = ((contrast_score > contrast_thresh) & (intensity_score > intensity_thresh)).float()
     
         # === 5. Suavizado gaussiano ===
         if smooth_sigma > 0:
@@ -1289,6 +1274,51 @@ class BnBgpu(Split):
             )
     
         return mask.squeeze(1)
+    
+    @staticmethod
+    def otsu_threshold(x, bins=256):
+        """
+        x: [N, H*W]
+        Devuelve un umbral Otsu por imagen: [N, 1]
+        """
+        N = x.shape[0]
+        device = x.device
+    
+        xmin = x.min(dim=1, keepdim=True).values
+        xmax = x.max(dim=1, keepdim=True).values
+    
+        span = (xmax - xmin).clamp_min(1e-8)
+    
+        # Histograma por imagen
+        z = ((x - xmin) / span * (bins - 1)).long()
+        z = z.clamp(0, bins - 1)
+    
+        hist = torch.zeros(N, bins, device=device, dtype=x.dtype)
+        hist.scatter_add_(1, z, torch.ones_like(x))
+    
+        prob = hist / hist.sum(dim=1, keepdim=True).clamp_min(1)
+    
+        centers = torch.arange(
+            bins, device=device, dtype=x.dtype
+        ).unsqueeze(0)
+    
+        omega = prob.cumsum(dim=1)
+        mu = (prob * centers).cumsum(dim=1)
+        mu_total = mu[:, -1:]
+    
+        # Varianza entre clases
+        denom = (omega * (1.0 - omega)).clamp_min(1e-12)
+        sigma_b = (mu_total * omega - mu).square() / denom
+    
+        # Evitar los extremos, donde una clase queda vacía
+        sigma_b[:, 0] = 0
+        sigma_b[:, -1] = 0
+    
+        idx = sigma_b.argmax(dim=1, keepdim=True)
+    
+        threshold = xmin + (idx.to(x.dtype) / (bins - 1)) * span
+    
+        return threshold
     
     
     @torch.no_grad()
