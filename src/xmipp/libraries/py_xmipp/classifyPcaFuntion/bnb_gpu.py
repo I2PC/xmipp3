@@ -1246,7 +1246,7 @@ class BnBgpu(Split):
         # contrast_thresh = self.robust_threshold(contrast_score.reshape(N, -1), k=2.5).view(N, 1, 1, 1)
 
         # intensity_thresh = self.robust_threshold(intensity_score.reshape(N, -1), k=1.0).view(N, 1, 1, 1)
-        intensity_thresh = self.otsu_threshold(intensity_score.reshape(N, -1), bins=bins).view(N, 1, 1, 1)
+        intensity_thresh = self.otsu_threshold(intensity_score.reshape(N, -1)).view(N, 1, 1, 1)
     
         # === 4. Máscara ===
         # mask = ((contrast_score > contrast_thresh) & (intensity_score > intensity_thresh)).float()
