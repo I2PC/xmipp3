@@ -106,6 +106,15 @@ class ClassMask:
         cov = F.conv2d(m.float(), ker, padding=R) > 0.5                      # (N,K,H,W)          
 
         return ClassMask._gblur(cov.float().mean(dim=1), 1.0).clamp(0.0, 1.0)
+    
+    @staticmethod
+    def _dilate_disk(m, r):
+        """Dilatación con un disco de radio r (px). m: (N,1,H,W) bool."""
+        R = int(math.ceil(r))
+        ys, xs = torch.meshgrid(torch.arange(-R, R + 1, device=m.device),
+                                torch.arange(-R, R + 1, device=m.device), indexing='ij')
+        ker = ((xs * xs + ys * ys).float() <= r * r).float().view(1, 1, 2 * R + 1, 2 * R + 1)
+        return F.conv2d(m.float(), ker, padding=R) > 0.5
 
     @staticmethod
     def _main_body_mask_t_old(
@@ -134,48 +143,21 @@ class ClassMask:
         
         
     @staticmethod
-    def _main_body_mask_t(
-        g,
-        frac_core=0.50,       # CAMBIO: umbral para localizar el núcleo
-        frac_grow=0.10,       # CAMBIO: umbral más bajo para permitir crecer
-        dilate_px=6,
-        soft_px=4,
-        radius_frac=0.95,
-        min_area_frac=0.01,
-    ):
-
-
+    def _main_body_mask_t(g, frac=0.25, gap_px=12.0, dilate_px=6, soft_px=4,
+                          radius_frac=0.95, min_area_frac=0.01):
         N, H, W = g.shape
         disc = ClassMask._disc_t(H, W, radius_frac, g.device)
         bg = ClassMask._row_quantile(g[:, disc], 0.5).view(N, 1, 1)
         sig = (g - bg).clamp_min(0.0) * disc
         peak = ClassMask._row_quantile(sig[:, disc], 0.99).view(N, 1, 1)
-
-        # CAMBIO 1:
-        # Núcleo de señal intensa.
-        core = ((sig > frac_core * peak) & disc & (peak > 0))
-
-        # CAMBIO 2:
-        # Región más amplia donde se permite crecer.
-        allowed = ( (sig > frac_grow * peak) & disc & (peak > 0) ).unsqueeze(1)
-
-        # Semilla: máximo de cada average.
+        hard = ((sig > frac * peak) & disc & (peak > 0)).unsqueeze(1)
         seed = torch.zeros(N, H * W, dtype=torch.bool, device=g.device)
-        seed[torch.arange(N, device=g.device), sig.reshape(N, -1).argmax(dim=1) ] = True
-
-        # CAMBIO 3:
-        # La semilla debe estar dentro del núcleo.
-        seed = seed.view(N, 1, H, W) & core.unsqueeze(1)
-
-        # CAMBIO 4:
-        # El crecimiento utiliza allowed, no core.
-        comp = ClassMask._grow(seed, allowed)
-        comp = ClassMask._fill_holes(comp)
-
-        ok = (comp.flatten(1).sum(dim=1) >= min_area_frac * H * W)
-        mask = ClassMask._soft_dilate(comp, dilate_px, soft_px)
-
-        return mask, ok
+        seed[torch.arange(N, device=g.device), sig.reshape(N, -1).argmax(dim=1)] = True
+        seed = seed.view(N, 1, H, W) & hard
+        near = ClassMask._dilate_disk(hard, gap_px / 2.0) if gap_px >= 2.0 else hard
+        comp = ClassMask._fill_holes(ClassMask._grow(seed, near) & hard)
+        ok = comp.flatten(1).sum(dim=1) >= min_area_frac * H * W
+        return ClassMask._soft_dilate(comp, dilate_px, soft_px), ok
 
     # ------------------------------------------------------------------
     # Máscara principal: salida pública
@@ -188,9 +170,10 @@ class ClassMask:
         sampling,
         rel=None,
         lowpass=20.0,
-        #frac=0.5,
-        frac_core=0.50,       # CAMBIO: antes frac=0.5
-        frac_grow=0.10,       # CAMBIO: nuevo umbral de crecimiento
+        frac=0.25,
+        gap_frac=0.10,
+        # frac_core=0.50,       # CAMBIO: antes frac=0.5
+        # frac_grow=0.10,       # CAMBIO: nuevo umbral de crecimiento
         dilate_frac=0.06,
         soft_frac=0.04,
         min_rel=0.5,
@@ -231,15 +214,18 @@ class ClassMask:
             (N, H, W),
             device=imgs.device
         )
-
+        
+        gap = float(gap_frac * H)
+        
         for a in range(0, N, chunk):
             b = min(N, a + chunk)
 
             soft, ok = self._main_body_mask_t(
                 lp[a:b],
-                # frac=frac,
-                frac_core=frac_core,
-                frac_grow=frac_grow,
+                frac=frac,
+                gap_px=gap,
+                # frac_core=frac_core,
+                # frac_grow=frac_grow,
                 dilate_px=d,
                 soft_px=sft
             )
