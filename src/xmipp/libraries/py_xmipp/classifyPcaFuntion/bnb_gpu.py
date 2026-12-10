@@ -376,7 +376,7 @@ class BnBgpu(Split):
  
             if mask:
                 # sigma_gauss = (0.75 * sigma_i) if (iter < st[3] and iter % 2 == 1) else sigma_i
-                sigma_gauss = (0.5 * sigma_i) if (iter < st[4] and iter % 2 == 1) else sigma_i
+                sigma_gauss = (0.5 * sigma_i) if (iter < st[4] and iter % 2 == 1) else 1.25 * sigma_i
                 transforIm = transforIm * self.create_gaussian_mask(transforIm, sigma_gauss)
             else:
                 transforIm = transforIm * self.create_circular_mask(transforIm)
