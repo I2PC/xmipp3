@@ -368,8 +368,13 @@ class BnBgpu(Split):
                 mmap.data[initBatch:endBatch], tMatrix[initBatch:endBatch],
                 rotBatch[initBatch:endBatch], translations[initBatch:endBatch], centerxy)
  
+            if iter < 10:
+                sigma_i = 32
+            else:
+                sigma_i = sigma 
+ 
             if mask:
-                sigma_gauss = (0.75 * sigma) if (iter < st[3] and iter % 2 == 1) else sigma
+                sigma_gauss = (0.75 * sigma_i) if (iter < st[3] and iter % 2 == 1) else sigma_i
                 transforIm = transforIm * self.create_gaussian_mask(transforIm, sigma_gauss)
             else:
                 transforIm = transforIm * self.create_circular_mask(transforIm)
@@ -543,26 +548,26 @@ class BnBgpu(Split):
             
          #MASK    
         # if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
-        if (5 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
-            
-            mask_class, _ = self.coherence_masks(newCL)
-            
-        #     N, H, W = clk.shape
-        #     res = torch.full((N,), float(20), device=clk.device)
-        #     low_pass = self.gaussian_lowpass_filter_2D_adaptive(clk, res, sampling)
-        #     self.class_mask = ClassMask(gaussian_lowpass_filter=low_pass)
+        # if (5 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
         #
-        #     mask_class = self.class_mask(clk, sampling)
-        
-        
-            file_avg = "avg_%s.mrcs"%(iter+1)
-            self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
-            
-            clk = clk * mask_class
-            clk = torch.relu(clk)
-            file_mask = "maskkk_%s.mrcs"%(iter+1)
-            self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
-            del mask_class
+        #     mask_class, _ = self.coherence_masks(newCL)
+        #
+        # #     N, H, W = clk.shape
+        # #     res = torch.full((N,), float(20), device=clk.device)
+        # #     low_pass = self.gaussian_lowpass_filter_2D_adaptive(clk, res, sampling)
+        # #     self.class_mask = ClassMask(gaussian_lowpass_filter=low_pass)
+        # #
+        # #     mask_class = self.class_mask(clk, sampling)
+        #
+        #
+        #     file_avg = "avg_%s.mrcs"%(iter+1)
+        #     self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
+        #
+        #     clk = clk * mask_class
+        #     clk = torch.relu(clk)
+        #     file_mask = "maskkk_%s.mrcs"%(iter+1)
+        #     self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
+        #     del mask_class
             
  
         if iter > 1:
