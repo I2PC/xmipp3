@@ -542,17 +542,25 @@ class BnBgpu(Split):
             clk = self.averages_createClasses(mmap, iter, newCL)
         
         #MASK    
-        # if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
+        if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
+            
+            mask_class, _ = coherence_masks(newCL)
+            
         #     N, H, W = clk.shape
         #     res = torch.full((N,), float(20), device=clk.device)
         #     low_pass = self.gaussian_lowpass_filter_2D_adaptive(clk, res, sampling)
         #     self.class_mask = ClassMask(gaussian_lowpass_filter=low_pass)
         #
         #     mask_class = self.class_mask(clk, sampling)
-        #
-        #     clk = clk * mask_class
-        #     file_avg = "maskkk_%s.mrcs"%(iter+1)
-        #     self.save_images(mask_class.cpu().detach().numpy(), sampling, file_avg)
+        
+        
+            file_avg = "avg_%s.mrcs"%(iter+1)
+            self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
+            
+            clk = clk * mask_class
+            file_mask = "maskkk_%s.mrcs"%(iter+1)
+            self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
+
  
         if iter > 1:
             cut = 50
@@ -586,10 +594,10 @@ class BnBgpu(Split):
         #     clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
         #                                             intensity_percentile=50, smooth_sigma=1.0)
         
-        if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
-            
-            
-            mask_class = self.contrast_dominant_mask(clk, window=5, contrast_percentile=90, intensity_percentile=90, smooth_sigma=1.0)
+        # if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
+        #
+        #
+        #     mask_class = self.contrast_dominant_mask(clk, window=5, contrast_percentile=90, intensity_percentile=90, smooth_sigma=1.0)
 
             # clk = clk * mask_class
             
@@ -600,12 +608,12 @@ class BnBgpu(Split):
             #
             # mask_class = self.class_mask(clk, sampling)
         
-            file_avg = "avg_%s.mrcs"%(iter+1)
-            self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
-        
-            clk = clk * mask_class
-            file_mask = "maskkk_%s.mrcs"%(iter+1)
-            self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
+            # file_avg = "avg_%s.mrcs"%(iter+1)
+            # self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
+            #
+            # clk = clk * mask_class
+            # file_mask = "maskkk_%s.mrcs"%(iter+1)
+            # self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
         
  
         # ---- cluster de averages iguales (referencias de la siguiente iteración) ----
@@ -1190,6 +1198,79 @@ class BnBgpu(Split):
         cl = torch.add(cl, update)
 
         return cl, grad_squared
+    
+    
+    def _gblur(self, x, sigma):
+        """Desenfoque gaussiano separable de x: (N,H,W)."""
+        if sigma <= 0:
+            return x
+        r = max(1, int(round(3 * sigma)))
+        t = torch.arange(-r, r + 1, device=x.device, dtype=x.dtype)
+        k = torch.exp(-0.5 * (t / sigma) ** 2)
+        k = k / k.sum()
+        y = x.unsqueeze(1)
+        y = F.conv2d(F.pad(y, (r, r, 0, 0), mode='replicate'), k.view(1, 1, 1, -1))
+        y = F.conv2d(F.pad(y, (0, 0, r, r), mode='replicate'), k.view(1, 1, -1, 1))
+        return y.squeeze(1)
+     
+     
+    @torch.no_grad()
+    def coherence_parts(x, d, chunk=2048):
+        """
+        x: (n,H,W) partículas alineadas de UNA clase.
+        Devuelve (num, den), ambos (H,W):
+            num = media sobre 4 desplazamientos de <x_p><x_q>
+            den = media sobre 4 desplazamientos de <x_p x_q>
+        """
+        n, H, W = x.shape
+        shifts = ((d, 0), (-d, 0), (0, d), (0, -d))
+        m = x.float().mean(dim=0)
+        den = torch.zeros(H, W, device=x.device, dtype=torch.float32)
+        for a in range(0, n, chunk):                              # por trozos: no se materializa (n,H,W) de productos
+            xb = x[a:a + chunk].float()
+            for dy, dx in shifts:
+                den += (xb * torch.roll(xb, (dy, dx), dims=(1, 2))).sum(dim=0)
+        den = den / (n * len(shifts))
+        num = sum(m * torch.roll(m, (dy, dx), dims=(0, 1)) for dy, dx in shifts) / len(shifts)
+        return num, den
+     
+     
+    @torch.no_grad()
+    def coherence_weight(self, num, den, sw, c_lo=0.5, c_hi=0.85, gate_frac=0.03):
+        """
+        Peso en [0,1] por píxel: 0 si la estructura está en <= c_lo de las partículas, 1 si en >= c_hi. Donde no hay señal
+        (den pequeño frente a su percentil 99.5) el peso es 0, porque ahí el cociente es solo ruido.
+        Devuelve (peso, coherencia c).
+        """
+        num = self._gblur(num.unsqueeze(0), sw)[0]
+        den = self._gblur(den.unsqueeze(0), sw)[0]
+        c = num / (den + 1e-12)
+        gate = den > gate_frac * torch.quantile(den.flatten(), 0.995)
+        w = ((c - c_lo) / (c_hi - c_lo)).clamp(0.0, 1.0) * gate
+        return w, c
+     
+     
+    @torch.no_grad()
+    def coherence_masks(self, stacks, d=None, sw=None, min_n=50, **kw):
+        """
+        stacks: lista de K tensores (n_k,H,W): las partículas alineadas de cada clase (los newCL).
+        Devuelve (pesos (K,H,W), coherencia (K,H,W)). Las clases con menos de min_n partículas (o vacías) devuelven peso 1.
+        d y sw se escalan con el tamaño de caja: d ≈ 6 % y sw ≈ 2.3 % de H (valores probados en simulación con H=64:
+        d=4, sw=1.5). Si el ruido de tus partículas está muy correlacionado, sube d.
+        """
+        ref = next(s for s in stacks if s.shape[0] > 0)
+        H, W = ref.shape[-2:]
+        d = int(d if d is not None else max(3, round(0.0625 * H)))
+        sw = float(sw if sw is not None else max(1.0, 0.023 * H))
+        K = len(stacks)
+        wts = torch.ones((K, H, W), device=ref.device)
+        coh = torch.ones((K, H, W), device=ref.device)
+        for k, s in enumerate(stacks):
+            if s.shape[0] < min_n:
+                continue
+            num, den = self.coherence_parts(s, d)
+            wts[k], coh[k] = self.coherence_weight(num, den, sw, **kw)
+        return wts, coh
     
     
     def contrast_dominant_mask(self, imgs,
