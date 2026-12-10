@@ -562,6 +562,7 @@ class BnBgpu(Split):
             clk = torch.relu(clk)
             file_mask = "maskkk_%s.mrcs"%(iter+1)
             self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
+            del mask_class
             
  
         if iter > 1:
