@@ -543,7 +543,7 @@ class BnBgpu(Split):
             
          #MASK    
         # if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
-        if (1 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
+        if (5 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
             
             mask_class, _ = self.coherence_masks(newCL)
             
