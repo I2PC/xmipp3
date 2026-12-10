@@ -1215,7 +1215,7 @@ class BnBgpu(Split):
      
      
     @torch.no_grad()
-    def coherence_parts(x, d, chunk=2048):
+    def coherence_parts(self, x, d, chunk=2048):
         """
         x: (n,H,W) partículas alineadas de UNA clase.
         Devuelve (num, den), ambos (H,W):
