@@ -540,11 +540,21 @@ class BnBgpu(Split):
                 mmap, iter, newCL, return_halves=True)
         else:
             clk = self.averages_createClasses(mmap, iter, newCL)
-        
-        #MASK    
-        if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
+ 
+        if iter > 1:
+            cut = 50
+            cut_res = 50
+            res_classes = self.frc_resolution_tensor(newCL, sampling, fallback_res=cut_res, rcut=cut)
+            clk = self.gaussian_lowpass_filter_2D_adaptive(clk, res_classes, sampling)
+ 
+            boost = None
+            clk = self.highpass_cosine_sharpen(clk, res_classes, sampling, factorR=boost)
             
-            mask_class, mask_cohe = self.coherence_masks(newCL)
+        #MASK    
+        # if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
+        if (1 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
+            
+            mask_class, _ = self.coherence_masks(newCL)
             
         #     N, H, W = clk.shape
         #     res = torch.full((N,), float(20), device=clk.device)
@@ -559,20 +569,8 @@ class BnBgpu(Split):
             
             clk = clk * mask_class
             clk = torch.relu(clk)
-            file_cohe = "coherence_%s.mrcs"%(iter+1)
-            self.save_images(mask_cohe.cpu().detach().numpy(), sampling, file_cohe)
             file_mask = "maskkk_%s.mrcs"%(iter+1)
             self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
-
- 
-        if iter > 1:
-            cut = 50
-            cut_res = 50
-            res_classes = self.frc_resolution_tensor(newCL, sampling, fallback_res=cut_res, rcut=cut)
-            clk = self.gaussian_lowpass_filter_2D_adaptive(clk, res_classes, sampling)
- 
-            boost = None
-            clk = self.highpass_cosine_sharpen(clk, res_classes, sampling, factorR=boost)
         
  
         if iter < max(iterSplit + 1, st[3]):  # eliminar vacías y ordenar por tamaño (también durante la ventana de basura)
@@ -2480,7 +2478,8 @@ class BnBgpu(Split):
                 expBatchSize = 15000 
                 expBatchSize2 = 20000
                 # expBatchSize2 = 30000
-                numFirstBatch = 5
+                # numFirstBatch = 5
+                numFirstBatch = 4
                 initClBatch = 50000
             elif dim <= 256:
                 expBatchSize = 5000 
