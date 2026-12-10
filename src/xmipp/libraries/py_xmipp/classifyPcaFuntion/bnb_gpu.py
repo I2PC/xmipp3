@@ -550,10 +550,10 @@ class BnBgpu(Split):
             
          #MASK    
         # if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
-        if (5 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
-            
-            clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
-                                                    intensity_percentile=80, smooth_sigma=1.0)
+        # if (5 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
+        #
+        #     clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
+        #                                             intensity_percentile=80, smooth_sigma=1.0)
         #
         #     mask_class, _ = self.coherence_masks(newCL)
         #
