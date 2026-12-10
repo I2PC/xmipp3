@@ -678,16 +678,16 @@ class BnBgpu(Split):
         # Desde st[3] no se reordena ni se eliminan clases. Una clase que se queda sin partículas conservaría
         # una imagen de ceros, y con la distancia normalizada una referencia cero queda siempre a distancia 1
         # de toda partícula (coseno 0.5). Se mantiene su último average.
-        n_restored = 0
-        if iter >= max(iterSplit + 1, st[3]):
-            empty = torch.tensor([len(c) for c in newCL], device=clk.device) == 0
-            prev = getattr(self, 'prev_clk', None)
-            if prev is not None and prev.shape == clk.shape and bool(empty.any()):
-                clk[empty] = prev[empty]
-                n_restored = int(empty.sum())
-                if self.verbose:
-                    print(f"[vacías] iter {iter}: {n_restored} clases sin partículas conservan su último average", flush=True)
-        self.prev_clk = clk.detach().clone()
+        # n_restored = 0
+        # if iter >= max(iterSplit + 1, st[3]):
+        #     empty = torch.tensor([len(c) for c in newCL], device=clk.device) == 0
+        #     prev = getattr(self, 'prev_clk', None)
+        #     if prev is not None and prev.shape == clk.shape and bool(empty.any()):
+        #         clk[empty] = prev[empty]
+        #         n_restored = int(empty.sum())
+        #         if self.verbose:
+        #             print(f"[vacías] iter {iter}: {n_restored} clases sin partículas conservan su último average", flush=True)
+        # self.prev_clk = clk.detach().clone()
  
         self.last_merged = n_merged         # para estimar los huecos que dejará el cluster
         self.junk_cls = junk_flags          # alineado con el cl que se devuelve
