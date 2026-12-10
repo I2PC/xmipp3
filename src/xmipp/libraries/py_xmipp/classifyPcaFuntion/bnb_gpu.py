@@ -1239,7 +1239,7 @@ class BnBgpu(Split):
      
      
     @torch.no_grad()
-    def coherence_weight(self, num, den, sw, c_lo=0.6, c_hi=0.90, gate_frac=0.03):
+    def coherence_weight(self, num, den, sw, c_lo=0.4, c_hi=0.90, gate_frac=0.03):
         """
         Peso en [0,1] por píxel: 0 si la estructura está en <= c_lo de las partículas, 1 si en >= c_hi. Donde no hay señal
         (den pequeño frente a su percentil 99.5) el peso es 0, porque ahí el cociente es solo ruido.
