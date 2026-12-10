@@ -544,7 +544,7 @@ class BnBgpu(Split):
         #MASK    
         if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
             
-            mask_class, _ = coherence_masks(newCL)
+            mask_class, _ = self.coherence_masks(newCL)
             
         #     N, H, W = clk.shape
         #     res = torch.full((N,), float(20), device=clk.device)
