@@ -544,7 +544,7 @@ class BnBgpu(Split):
         #MASK    
         if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
             
-            mask_class, _ = self.coherence_masks(newCL)
+            mask_class, mask_cohe = self.coherence_masks(newCL)
             
         #     N, H, W = clk.shape
         #     res = torch.full((N,), float(20), device=clk.device)
@@ -558,6 +558,9 @@ class BnBgpu(Split):
             self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
             
             clk = clk * mask_class
+            clk = torch.relu(clk)
+            file_cohe = "coherence_%s.mrcs"%(iter+1)
+            self.save_images(mask_cohe.cpu().detach().numpy(), sampling, file_cohe)
             file_mask = "maskkk_%s.mrcs"%(iter+1)
             self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
 
@@ -1236,7 +1239,7 @@ class BnBgpu(Split):
      
      
     @torch.no_grad()
-    def coherence_weight(self, num, den, sw, c_lo=0.5, c_hi=0.85, gate_frac=0.03):
+    def coherence_weight(self, num, den, sw, c_lo=0.5, c_hi=0.90, gate_frac=0.03):
         """
         Peso en [0,1] por píxel: 0 si la estructura está en <= c_lo de las partículas, 1 si en >= c_hi. Donde no hay señal
         (den pequeño frente a su percentil 99.5) el peso es 0, porque ahí el cociente es solo ruido.
