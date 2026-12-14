@@ -542,16 +542,16 @@ class BnBgpu(Split):
                       f" de {len(prev_idx)} | tamaños {[int(newCL[s].shape[0]) for s in used]}", flush=True)
  
         # ---- averages ----
-        # if iter == last_iter:
-        #     clk, self.S1, self.S2, self.n1, self.n2 = self.averages_createClasses(
-        #         mmap, iter, newCL, return_halves=True)
-        # else:
-        #     clk = self.averages_createClasses(mmap, iter, newCL)
-        clk, self.S1, self.S2, self.n1, self.n2 = self.averages_createClasses(
+        if iter == last_iter:
+            clk, self.S1, self.S2, self.n1, self.n2 = self.averages_createClasses(
                 mmap, iter, newCL, return_halves=True)
+        else:
+            clk = self.averages_createClasses(mmap, iter, newCL)
+        # clk, self.S1, self.S2, self.n1, self.n2 = self.averages_createClasses(
+        #         mmap, iter, newCL, return_halves=True)
         
-        rel = self.split_half_reliability(self.S1, self.S2, self.n1, self.n2)
-        print(rel)
+        # rel = self.split_half_reliability(self.S1, self.S2, self.n1, self.n2)
+        # print(rel)
             
          #MASK    
         # if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
@@ -563,8 +563,8 @@ class BnBgpu(Split):
         #                                             intensity_percentile=80, smooth_sigma=1.0)
         
             mask_class, _ = self.coherence_masks(newCL)
-            valid_classes = rel > 0.3
-            mask_class = torch.where(valid_classes[:, None, None], mask_class, torch.ones_like(mask_class))
+            # valid_classes = rel > 0.3
+            # mask_class = torch.where(valid_classes[:, None, None], mask_class, torch.ones_like(mask_class))
         
         # #     N, H, W = clk.shape
         # #     res = torch.full((N,), float(20), device=clk.device)
@@ -1258,7 +1258,7 @@ class BnBgpu(Split):
      
      
     @torch.no_grad()
-    def coherence_weight(self, num, den, sw, c_lo=0.5, c_hi=0.8, gate_frac=0.03):
+    def coherence_weight(self, num, den, sw, c_lo=0.6, c_hi=0.9, gate_frac=0.03):
         """
         Peso en [0,1] por píxel: 0 si la estructura está en <= c_lo de las partículas, 1 si en >= c_hi. Donde no hay señal
         (den pequeño frente a su percentil 99.5) el peso es 0, porque ahí el cociente es solo ruido.
