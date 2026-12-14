@@ -473,4 +473,26 @@ class Split:
     
         return labels
     
+    @torch.no_grad()
+    def split_half_reliability(self, S1, S2, n1, n2, radius_frac=0.85):
+        """
+        Fiabilidad de cada average: correlación (Pearson, dentro del disco) entre los averages de dos mitades
+        aleatorias de sus partículas, corregida con Spearman-Brown para el average completo.
+        Cerca de 1 = estructura coherente; cerca de 0 = ruido. Sirve para distinguir una clase basura de
+        origen que contiene una vista real de una que de verdad es ruido.
+        """
+        a = S1 / n1.clamp(min=1).view(-1, 1, 1)
+        b = S2 / n2.clamp(min=1).view(-1, 1, 1)
+        K, h, w = a.shape
+        c = h // 2
+        yy, xx = torch.meshgrid(torch.arange(h, device=a.device) - c,
+                                torch.arange(w, device=a.device) - c, indexing='ij')
+        m = ((xx ** 2 + yy ** 2) <= (radius_frac * c) ** 2).to(a.dtype)
+        cnt = m.sum()
+        a = (a - (a * m).sum((1, 2), keepdim=True) / cnt) * m
+        b = (b - (b * m).sum((1, 2), keepdim=True) / cnt) * m
+        r = (a * b).sum((1, 2)) / (a.pow(2).sum((1, 2)).sqrt() * b.pow(2).sum((1, 2)).sqrt() + 1e-8)
+        rel = (2 * r / (1 + r)).clamp(min=0.0, max=1.0)
+        return torch.where((n1 < 2) | (n2 < 2), torch.zeros_like(rel), rel)
+    
     
