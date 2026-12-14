@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import warnings
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -886,6 +887,59 @@ def getWeightColumns(pipelineConfig: PipelineConfig):
     return baseWeightCols + [GMM_WEIGHT_COL]
 
 
+def storeClassAverages(
+    averageStacks: dict[str, tuple[Path, np.ndarray]],
+    index: int,
+    classResults: ClassProcessingResults | None,
+) -> None:
+    for resultField, (_, stack) in averageStacks.items():
+        average = None if classResults is None else getattr(classResults, resultField)
+        stack[index] = 0.0 if average is None else average
+
+
+def processClasses(
+    groups: Iterable[tuple[int, pd.DataFrame]],
+    pipelineConfig: PipelineConfig,
+    averageStacks: dict[str, tuple[Path, np.ndarray]],
+    outMd: pd.DataFrame | None,
+    weightColumns: list[str],
+) -> tuple[set[Any], dict[int, int]]:
+    """Fill averages and optional weights, returning excluded IDs and per-class counts."""
+    excludedIds = set()
+    excludedByClass = {}
+    for index, (classValue, classData) in enumerate(groups):
+        images = readImages(data=classData)
+        valid = validImageMask(images)
+        excludedRows = classData.loc[~valid]
+        if not excludedRows.empty:
+            excludedIds.update(excludedRows[MDL_ITEM_ID_COLUMN])
+            excludedByClass[classValue] = len(excludedRows)
+            if outMd is not None:
+                outMd.loc[excludedRows.index, weightColumns] = 0.0
+
+        if not valid.any():
+            # Preserve the class-to-stack index for consumers of standalone output.
+            storeClassAverages(averageStacks, index, None)
+            continue
+
+        classResults = processClass(
+            images[valid].to(pipelineConfig.device), pipelineConfig
+        )
+
+        storeClassAverages(averageStacks, index, classResults)
+
+        if outMd is not None:
+            writeWeightsToDataframe(
+                groupByValue=classValue,
+                writeMetadata=outMd,
+                rowIndex=classData.index[valid],
+                robustWeightsNp=classResults.robustWeights,
+                gmmWeightsNp=classResults.gmmWeights,
+            )
+
+    return excludedIds, excludedByClass
+
+
 def main() -> None:
     parser = buildArgumentParser()
     args = parser.parse_args()
@@ -910,40 +964,9 @@ def main() -> None:
         nClasses=groups.ngroups,
     )
 
-    excludedIds = set()
-    excludedByClass = {}
-    for index, (classValue, classData) in enumerate(groups):
-        images = readImages(data=classData)
-        valid = validImageMask(images)
-        excludedRows = classData.loc[~valid]
-        if not excludedRows.empty:
-            excludedIds.update(excludedRows[MDL_ITEM_ID_COLUMN])
-            excludedByClass[classValue] = len(excludedRows)
-            if outMd is not None:
-                outMd.loc[excludedRows.index, weightColumns] = 0.0
-
-        if not valid.any():
-            # Preserve the class-to-stack index for consumers of standalone output.
-            for _, stack in averageStacks.values():
-                stack[index] = 0.0
-            continue
-
-        classResults = processClass(
-            images[valid].to(pipelineConfig.device), pipelineConfig
-        )
-
-        for resultField, (_, stack) in averageStacks.items():
-            average = getattr(classResults, resultField)
-            stack[index] = 0.0 if average is None else average
-
-        if outMd is not None:
-            writeWeightsToDataframe(
-                groupByValue=classValue,
-                writeMetadata=outMd,
-                rowIndex=classData.index[valid],
-                robustWeightsNp=classResults.robustWeights,
-                gmmWeightsNp=classResults.gmmWeights,
-            )
+    excludedIds, excludedByClass = processClasses(
+        groups, pipelineConfig, averageStacks, outMd, weightColumns
+    )
 
     if excludedIds:
         classes = ", ".join(
