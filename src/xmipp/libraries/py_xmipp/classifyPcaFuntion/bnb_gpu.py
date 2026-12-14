@@ -557,31 +557,31 @@ class BnBgpu(Split):
         # if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
         # if (1 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
         # if (1 < iter < st[3] and iter % 2 == 0):
-        # if (2 < iter < st[3] and iter % 2 != 0):
-        # #
-        # #     clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
-        # #                                             intensity_percentile=80, smooth_sigma=1.0)
+        if (2 < iter < st[3] and iter % 2 != 0):
         #
-        #     mask_class, _ = self.coherence_masks(newCL)
-        #     # valid_classes = rel > 0.3
-        #     # mask_class = torch.where(valid_classes[:, None, None], mask_class, torch.ones_like(mask_class))
-        #
-        # # #     N, H, W = clk.shape
-        # # #     res = torch.full((N,), float(20), device=clk.device)
-        # # #     low_pass = self.gaussian_lowpass_filter_2D_adaptive(clk, res, sampling)
-        # # #     self.class_mask = ClassMask(gaussian_lowpass_filter=low_pass)
-        # # #
-        # # #     mask_class = self.class_mask(clk, sampling)
+        #     clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
+        #                                             intensity_percentile=80, smooth_sigma=1.0)
+        
+            mask_class, _ = self.coherence_masks(newCL)
+            # valid_classes = rel > 0.3
+            # mask_class = torch.where(valid_classes[:, None, None], mask_class, torch.ones_like(mask_class))
+        
+        # #     N, H, W = clk.shape
+        # #     res = torch.full((N,), float(20), device=clk.device)
+        # #     low_pass = self.gaussian_lowpass_filter_2D_adaptive(clk, res, sampling)
+        # #     self.class_mask = ClassMask(gaussian_lowpass_filter=low_pass)
         # #
-        # #
-        #     file_avg = "avg_%s.mrcs"%(iter+1)
-        #     self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
+        # #     mask_class = self.class_mask(clk, sampling)
         #
-        #     clk = clk * mask_class
-        #     clk = torch.relu(clk)
-        #     file_mask = "maskkk_%s.mrcs"%(iter+1)
-        #     self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
-        #     del mask_class
+        #
+            file_avg = "avg_%s.mrcs"%(iter+1)
+            self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
+        
+            clk = clk * mask_class
+            clk = torch.relu(clk)
+            file_mask = "maskkk_%s.mrcs"%(iter+1)
+            self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
+            del mask_class
             
  
         if iter > 1:
@@ -594,7 +594,8 @@ class BnBgpu(Split):
             clk = self.highpass_cosine_sharpen(clk, res_classes, sampling, factorR=boost)
         
  
-        if iter < max(iterSplit + 3, st[3]):  # eliminar vacías y ordenar por tamaño (también durante la ventana de basura)
+        # if iter < max(iterSplit + 3, st[3]):  # eliminar vacías y ordenar por tamaño (también durante la ventana de basura)
+        if iter < last_iter:
  
             lengths = torch.tensor([len(cls) for cls in newCL], device=clk.device)
             valid_mask = lengths > 0
