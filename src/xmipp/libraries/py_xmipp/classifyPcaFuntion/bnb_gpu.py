@@ -2501,8 +2501,8 @@ class BnBgpu(Split):
                 expBatchSize = 15000 
                 expBatchSize2 = 20000
                 # expBatchSize2 = 30000
-                numFirstBatch = 5
-                # numFirstBatch = 4
+                # numFirstBatch = 5
+                numFirstBatch = 4
                 initClBatch = 50000
             elif dim <= 256:
                 expBatchSize = 5000 
