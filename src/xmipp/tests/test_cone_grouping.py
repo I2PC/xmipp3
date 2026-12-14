@@ -13,7 +13,7 @@ SCRIPT = (
 )
 
 
-def quarter_turns():
+def quarterTurns():
     import numpy as np
 
     quarter = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]])
@@ -26,41 +26,41 @@ class ConeGroupingTest(unittest.TestCase):
         if importlib.util.find_spec("numpy") is None:
             raise unittest.SkipTest("Cone grouping tests require NumPy")
 
-    def test_nearest_resolves_symmetry_mirrors_and_ties(self):
+    def testNearestResolvesSymmetryMirrorsAndTies(self):
         import numpy as np
         from xmippPyModules.coneGroupingTools.cone_grouping import (
-            group_projection_directions,
+            groupProjectionDirections,
         )
 
         x, y, z = np.eye(3)
         directions = np.array([y, -x, z])
         references = np.array([x, x, z])
-        symmetries = quarter_turns()
+        symmetries = quarterTurns()
 
-        for consider_mirrors, expected_symmetries in (
+        for considerMirrors, expectedSymmetries in (
             (False, [1, 2, 0]),
             (True, [1, 0, 0]),
         ):
-            with self.subTest(consider_mirrors=consider_mirrors):
-                result = group_projection_directions(
+            with self.subTest(considerMirrors=considerMirrors):
+                result = groupProjectionDirections(
                     directions,
                     references,
                     symmetries,
-                    consider_mirrors=consider_mirrors,
-                    batch_size=2,
+                    considerMirrors=considerMirrors,
+                    batchSize=2,
                 )
-                np.testing.assert_array_equal(result.particle_indices, [0, 1, 2])
-                np.testing.assert_array_equal(result.group_indices, [0, 0, 2])
+                np.testing.assert_array_equal(result.particleIndices, [0, 1, 2])
+                np.testing.assert_array_equal(result.groupIndices, [0, 0, 2])
                 np.testing.assert_array_equal(
-                    result.symmetry_indices, expected_symmetries
+                    result.symmetryIndices, expectedSymmetries
                 )
-                np.testing.assert_allclose(result.angular_distances, 0, atol=1e-12)
+                np.testing.assert_allclose(result.angularDistances, 0, atol=1e-12)
                 self.assertFalse(result.fallback.any())
 
-    def test_threshold_preserves_overlap_and_flags_only_uncovered_particles(self):
+    def testThresholdPreservesOverlapAndFlagsOnlyUncoveredParticles(self):
         import numpy as np
         from xmippPyModules.coneGroupingTools.cone_grouping import (
-            group_projection_directions,
+            groupProjectionDirections,
         )
 
         x, y, z = np.eye(3)
@@ -69,95 +69,91 @@ class ConeGroupingTest(unittest.TestCase):
             np.array([x, y]),
             np.eye(3)[None, ...],
         )
-        options = dict(mode="threshold", angular_radius=np.deg2rad(50), batch_size=2)
+        options = dict(mode="threshold", angularRadius=np.deg2rad(50), batchSize=2)
 
         with self.assertRaisesRegex(ValueError, "1/3 particles.*90"):
-            group_projection_directions(*args, **options)
+            groupProjectionDirections(*args, **options)
 
-        result = group_projection_directions(
-            *args, **options, unassigned_policy="nearest"
-        )
-        np.testing.assert_array_equal(result.particle_indices, [0, 0, 1, 2])
-        np.testing.assert_array_equal(result.group_indices, [0, 1, 0, 0])
-        np.testing.assert_allclose(
-            np.rad2deg(result.angular_distances), [45, 45, 0, 90]
-        )
+        result = groupProjectionDirections(*args, **options, unassignedPolicy="nearest")
+        np.testing.assert_array_equal(result.particleIndices, [0, 0, 1, 2])
+        np.testing.assert_array_equal(result.groupIndices, [0, 1, 0, 0])
+        np.testing.assert_allclose(np.rad2deg(result.angularDistances), [45, 45, 0, 90])
         np.testing.assert_array_equal(result.fallback, [False, False, False, True])
 
-    def test_fixed_threshold_includes_the_angular_boundary(self):
+    def testFixedThresholdIncludesTheAngularBoundary(self):
         import numpy as np
         from xmippPyModules.coneGroupingTools.cone_grouping import (
-            group_projection_directions,
+            groupProjectionDirections,
         )
 
         azimuths = np.deg2rad([15.8999, 15.9, 15.9001])
         directions = np.column_stack(
             [np.cos(azimuths), np.sin(azimuths), np.zeros_like(azimuths)]
         )
-        result = group_projection_directions(
+        result = groupProjectionDirections(
             directions,
             np.eye(3)[:1],
             np.eye(3)[None],
             mode="threshold",
-            angular_radius=np.deg2rad(15.9),
-            unassigned_policy="nearest",
+            angularRadius=np.deg2rad(15.9),
+            unassignedPolicy="nearest",
         )
 
-        np.testing.assert_array_equal(result.particle_indices, [0, 1, 2])
+        np.testing.assert_array_equal(result.particleIndices, [0, 1, 2])
         np.testing.assert_array_equal(result.fallback, [False, False, True])
 
-    def test_zero_threshold_covers_identical_generated_directions(self):
+    def testZeroThresholdCoversIdenticalGeneratedDirections(self):
         import numpy as np
         from xmippPyModules.coneGroupingTools.cone_grouping import (
-            group_projection_directions,
+            groupProjectionDirections,
         )
         from xmippPyModules.coneGroupingTools.references import (
-            generate_reference_orientations,
+            generateReferenceOrientations,
         )
 
-        _, matrices = generate_reference_orientations(100)
+        _, matrices = generateReferenceOrientations(100)
         directions = matrices[:, 2, :]
-        result = group_projection_directions(
-            directions, directions, np.eye(3)[None], mode="threshold", angular_radius=0
+        result = groupProjectionDirections(
+            directions, directions, np.eye(3)[None], mode="threshold", angularRadius=0
         )
 
-        np.testing.assert_array_equal(result.particle_indices, np.arange(100))
-        np.testing.assert_array_equal(result.group_indices, np.arange(100))
+        np.testing.assert_array_equal(result.particleIndices, np.arange(100))
+        np.testing.assert_array_equal(result.groupIndices, np.arange(100))
         self.assertFalse(result.fallback.any())
 
-    def test_min_threshold_uses_the_minimum_covering_cutoff_across_batches(self):
+    def testMinThresholdUsesTheMinimumCoveringCutoffAcrossBatches(self):
         import numpy as np
         from xmippPyModules.coneGroupingTools.cone_grouping import (
-            group_projection_directions,
+            groupProjectionDirections,
         )
 
         # The first particle needs a 45-degree radius and belongs to both cones.
         cutoff = np.sqrt(0.5)
-        just_outside = np.nextafter(cutoff, 0)
+        justOutside = np.nextafter(cutoff, 0)
         directions = np.array(
             [
                 [cutoff, cutoff, 0],
-                [just_outside, np.sqrt(1 - just_outside**2), 0],
+                [justOutside, np.sqrt(1 - justOutside**2), 0],
                 [1, 0, 0],
             ]
         )
-        result = group_projection_directions(
+        result = groupProjectionDirections(
             directions,
             np.eye(3)[:2],
             np.eye(3)[None],
             mode="min-threshold",
-            batch_size=1,
+            batchSize=1,
         )
 
-        np.testing.assert_array_equal(result.particle_indices, [0, 0, 1, 2])
-        np.testing.assert_array_equal(result.group_indices, [0, 1, 1, 0])
-        self.assertAlmostEqual(np.rad2deg(result.angular_distances.max()), 45.0)
+        np.testing.assert_array_equal(result.particleIndices, [0, 0, 1, 2])
+        np.testing.assert_array_equal(result.groupIndices, [0, 1, 1, 0])
+        self.assertAlmostEqual(np.rad2deg(result.angularDistances.max()), 45.0)
         self.assertFalse(result.fallback.any())
 
-    def test_deduplication_uses_symmetry_and_only_kept_references(self):
+    def testDeduplicationUsesSymmetryAndOnlyKeptReferences(self):
         import numpy as np
         from xmippPyModules.coneGroupingTools.references import (
-            deduplicate_with_symmetry,
+            deduplicateWithSymmetry,
         )
 
         # With C2 these directions lie at 0, 5 and 10 degrees in the same sector.
@@ -166,49 +162,49 @@ class ConeGroupingTest(unittest.TestCase):
         directions = np.column_stack(
             [np.cos(azimuths), np.sin(azimuths), np.zeros_like(azimuths)]
         )
-        keep = deduplicate_with_symmetry(
+        keep = deduplicateWithSymmetry(
             directions,
-            quarter_turns()[::2],
-            angular_distance_threshold=np.deg2rad(7),
-            batch_size=1,
-            consider_mirrors=False,
+            quarterTurns()[::2],
+            angularDistanceThreshold=np.deg2rad(7),
+            batchSize=1,
+            considerMirrors=False,
         )
         np.testing.assert_array_equal(keep, [True, False, True])
 
-    def test_alignment_transforms_each_assignment_from_the_original_particle(self):
+    def testAlignmentTransformsEachAssignmentFromTheOriginalParticle(self):
         import numpy as np
-        from xmippPyModules.coneGroupingTools.alignment import align_assignments
+        from xmippPyModules.coneGroupingTools.alignment import alignAssignments
         from xmippPyModules.coneGroupingTools.cone_grouping import Assignments
         from xmippPyModules.coneGroupingTools.euler import (
             EulerAngles,
-            euler_zyz_to_matrix,
+            eulerZyzToMatrix,
         )
 
-        particle_matrices = euler_zyz_to_matrix(
+        particleMatrices = eulerZyzToMatrix(
             EulerAngles(
                 rot=np.zeros(3),
                 tilt=np.deg2rad([0, 180, 0]),
                 psi=np.deg2rad([90, 0, 90]),
             )
         )
-        reference_matrices = euler_zyz_to_matrix(
+        referenceMatrices = eulerZyzToMatrix(
             EulerAngles(np.zeros(2), np.zeros(2), np.array([0, np.pi / 2]))
         )
         assignments = Assignments(
-            particle_indices=np.array([0, 0, 1, 2]),
-            group_indices=np.array([0, 1, 0, 0]),
-            symmetry_indices=np.array([0, 0, 0, 1]),
-            angular_distances=np.zeros(4),
+            particleIndices=np.array([0, 0, 1, 2]),
+            groupIndices=np.array([0, 1, 0, 0]),
+            symmetryIndices=np.array([0, 0, 0, 1]),
+            angularDistances=np.zeros(4),
             fallback=np.zeros(4, dtype=bool),
         )
 
-        psi, flip, shifts = align_assignments(
-            particle_matrices,
+        psi, flip, shifts = alignAssignments(
+            particleMatrices,
             np.tile([2.0, 3.0], (3, 1)),
-            reference_matrices,
+            referenceMatrices,
             assignments,
-            quarter_turns(),
-            batch_size=3,
+            quarterTurns(),
+            batchSize=3,
         )
         np.testing.assert_allclose(np.rad2deg(psi), [-90, 0, 0, 0], atol=1e-12)
         np.testing.assert_array_equal(flip, [False, False, True, False])
@@ -216,9 +212,9 @@ class ConeGroupingTest(unittest.TestCase):
 
 
 class XmippConeSymmetryTest(unittest.TestCase):
-    def test_symmetries_are_identity_first_closed_rotation_groups(self):
+    def testSymmetriesAreIdentityFirstClosedRotationGroups(self):
         import numpy as np
-        from xmippPyModules.coneGroupingTools.symmetry import generate_symmetries
+        from xmippPyModules.coneGroupingTools.symmetry import generateSymmetries
 
         groups = {
             None: 1,
@@ -236,7 +232,7 @@ class XmippConeSymmetryTest(unittest.TestCase):
         identity = np.eye(3)
         for symbol, count in groups.items():
             with self.subTest(symbol=symbol):
-                matrices = generate_symmetries(symbol)
+                matrices = generateSymmetries(symbol)
                 self.assertEqual(matrices.shape, (count, 3, 3))
                 np.testing.assert_array_equal(matrices[0], identity)
                 np.testing.assert_allclose(
@@ -255,19 +251,17 @@ class XmippConeSymmetryTest(unittest.TestCase):
                     )
                     self.assertTrue((distances.min(axis=1) < 1e-12).all())
 
-        np.testing.assert_array_equal(
-            generate_symmetries("I"), generate_symmetries("I2")
-        )
+        np.testing.assert_array_equal(generateSymmetries("I"), generateSymmetries("I2"))
         np.testing.assert_allclose(
-            generate_symmetries("D1")[1], np.diag([1, -1, -1]), atol=1e-6
+            generateSymmetries("D1")[1], np.diag([1, -1, -1]), atol=1e-6
         )
 
-    def test_polyhedral_groups_match_xmipp_coordinate_conventions(self):
+    def testPolyhedralGroupsMatchXmippCoordinateConventions(self):
         if importlib.util.find_spec("xmippLib") is None:
             self.skipTest("Convention comparison requires the Xmipp Python binding")
         import numpy as np
         import xmippLib
-        from xmippPyModules.coneGroupingTools.symmetry import generate_symmetries
+        from xmippPyModules.coneGroupingTools.symmetry import generateSymmetries
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tetrahedral = Path(tmpdir) / "tetrahedral.sym"
@@ -280,7 +274,7 @@ class XmippConeSymmetryTest(unittest.TestCase):
                     expected = np.asarray(
                         xmippLib.SymList().getSymmetryMatrices(definition)
                     )
-                    rotations = generate_symmetries(symbol)
+                    rotations = generateSymmetries(symbol)
                     self.assertEqual(rotations.shape, expected.shape)
                     distances = np.max(
                         np.abs(rotations[:, None] - expected[None, :]), axis=(2, 3)
@@ -288,55 +282,55 @@ class XmippConeSymmetryTest(unittest.TestCase):
                     np.testing.assert_array_less(distances.min(axis=0), 1e-6)
                     np.testing.assert_array_less(distances.min(axis=1), 1e-6)
 
-    def test_tetrahedral_match_recovers_the_reference_orientation(self):
+    def testTetrahedralMatchRecoversTheReferenceOrientation(self):
         import numpy as np
-        from xmippPyModules.coneGroupingTools.alignment import align_assignments
+        from xmippPyModules.coneGroupingTools.alignment import alignAssignments
         from xmippPyModules.coneGroupingTools.cone_grouping import (
-            group_projection_directions,
+            groupProjectionDirections,
         )
         from xmippPyModules.coneGroupingTools.euler import (
             EulerAngles,
-            euler_zyz_to_matrix,
+            eulerZyzToMatrix,
         )
-        from xmippPyModules.coneGroupingTools.symmetry import generate_symmetries
+        from xmippPyModules.coneGroupingTools.symmetry import generateSymmetries
 
-        reference = euler_zyz_to_matrix(EulerAngles(*np.deg2rad([31, 43, -17])))
+        reference = eulerZyzToMatrix(EulerAngles(*np.deg2rad([31, 43, -17])))
         # In Xmipp's convention T has a threefold axis along Z.
         sine = np.sqrt(3) / 2
         threefold = np.array([[-0.5, -sine, 0], [sine, -0.5, 0], [0, 0, 1]])
         particle = reference @ threefold.T
-        symmetries = generate_symmetries("T")
-        result = group_projection_directions(
+        symmetries = generateSymmetries("T")
+        result = groupProjectionDirections(
             particle[None, 2, :],
             reference[None, 2, :],
             symmetries,
-            consider_mirrors=False,
+            considerMirrors=False,
         )
-        selected = symmetries[result.symmetry_indices[0]]
+        selected = symmetries[result.symmetryIndices[0]]
         np.testing.assert_allclose(selected, threefold, atol=1e-6)
         np.testing.assert_allclose(particle @ selected, reference, atol=1e-6)
 
         shifts = np.array([[2.0, 3.0]])
-        psi, flip, aligned_shifts = align_assignments(
+        psi, flip, alignedShifts = alignAssignments(
             particle[None], shifts, reference[None], result, symmetries
         )
         np.testing.assert_allclose(psi, 0, atol=1e-6)
         self.assertFalse(flip.any())
-        np.testing.assert_allclose(aligned_shifts, shifts, atol=1e-6)
+        np.testing.assert_allclose(alignedShifts, shifts, atol=1e-6)
 
-    def test_vectorized_euler_conversion_matches_xmipp(self):
+    def testVectorizedEulerConversionMatchesXmipp(self):
         if importlib.util.find_spec("xmippLib") is None:
             self.skipTest("Euler comparison requires the Xmipp Python binding")
         import numpy as np
         import xmippLib
         from xmippPyModules.coneGroupingTools.euler import (
             EulerAngles,
-            euler_zyz_to_matrix,
+            eulerZyzToMatrix,
         )
 
         degrees = np.array([[31, 43, -17], [-73, 0, 32], [21, 180, 110]])
         expected = np.stack([xmippLib.Euler_angles2matrix(*row) for row in degrees])
-        actual = euler_zyz_to_matrix(EulerAngles(*np.deg2rad(degrees).T))
+        actual = eulerZyzToMatrix(EulerAngles(*np.deg2rad(degrees).T))
         np.testing.assert_allclose(actual, expected, atol=1e-12)
 
 
@@ -351,7 +345,7 @@ class ConeGroupingScriptTest(unittest.TestCase):
         if missing:
             raise unittest.SkipTest(f"Cone grouping CLI requires {', '.join(missing)}")
 
-    def test_cli_normalizes_input_flips_before_alignment(self):
+    def testCliNormalizesInputFlipsBeforeAlignment(self):
         import numpy as np
         import pandas as pd
         import starfile
@@ -395,14 +389,14 @@ class ConeGroupingScriptTest(unittest.TestCase):
         self.assertEqual(assigned["flip"].tolist(), [1, 1, 0])
         np.testing.assert_allclose(assigned["anglePsi"], [30, 30, -30])
         np.testing.assert_allclose(assigned["angular_distance_deg"], 0, atol=1e-6)
-        expected_shift = [np.sqrt(3) - 1.5, 1 + 1.5 * np.sqrt(3)]
+        expectedShift = [np.sqrt(3) - 1.5, 1 + 1.5 * np.sqrt(3)]
         np.testing.assert_allclose(
             assigned[["shiftX", "shiftY"]],
-            np.broadcast_to(expected_shift, (3, 2)),
+            np.broadcast_to(expectedShift, (3, 2)),
             atol=1e-6,
         )
 
-    def test_cli_rejects_invalid_projection_alignment(self):
+    def testCliRejectsInvalidProjectionAlignment(self):
         import pandas as pd
         import starfile
 
@@ -451,7 +445,7 @@ class ConeGroupingScriptTest(unittest.TestCase):
                     self.assertIn(error, process.stderr)
                     self.assertFalse(grouped.exists())
 
-    def test_cli_validates_group_output_column(self):
+    def testCliValidatesGroupOutputColumn(self):
         import pandas as pd
         import starfile
 
@@ -513,7 +507,7 @@ class ConeGroupingScriptTest(unittest.TestCase):
                         self.assertFalse(grouped.exists())
                         self.assertFalse(references.exists())
 
-    def test_cli_preserves_particle_ids_and_counts_overlapping_memberships(self):
+    def testCliPreservesParticleIdsAndCountsOverlappingMemberships(self):
         import numpy as np
         import pandas as pd
         import starfile
@@ -590,7 +584,7 @@ class ConeGroupingScriptTest(unittest.TestCase):
 
 
 class XmippConeGeometryTest(unittest.TestCase):
-    def test_native_geometry_applies_cone_rotation_shift_and_flip(self):
+    def testNativeGeometryAppliesConeRotationShiftAndFlip(self):
         program = shutil.which("xmipp_transform_geometry")
         if program is None or importlib.util.find_spec("mrcfile") is None:
             self.skipTest(
@@ -599,23 +593,23 @@ class XmippConeGeometryTest(unittest.TestCase):
 
         import mrcfile
         import numpy as np
-        from xmippPyModules.coneGroupingTools.alignment import align_assignments
+        from xmippPyModules.coneGroupingTools.alignment import alignAssignments
         from xmippPyModules.coneGroupingTools.cone_grouping import (
-            group_projection_directions,
+            groupProjectionDirections,
         )
         from xmippPyModules.coneGroupingTools.euler import (
             EulerAngles,
-            euler_zyz_to_matrix,
+            eulerZyzToMatrix,
         )
 
-        particles = euler_zyz_to_matrix(
+        particles = eulerZyzToMatrix(
             EulerAngles(np.zeros(2), np.deg2rad([0, 180]), np.deg2rad([90, 0]))
         )
         reference = np.eye(3)[None, ...]
-        assignments = group_projection_directions(
+        assignments = groupProjectionDirections(
             particles[:, 2, :], reference[:, 2, :], reference
         )
-        psi, flip, shifts = align_assignments(
+        psi, flip, shifts = alignAssignments(
             particles, np.tile([2.0, 3.0], (2, 1)), reference, assignments, reference
         )
         marker = np.zeros((9, 9), dtype=np.float32)

@@ -35,20 +35,20 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import starfile
-from xmippPyModules.coneGroupingTools.alignment import align_assignments
+from xmippPyModules.coneGroupingTools.alignment import alignAssignments
 from xmippPyModules.coneGroupingTools.cone_grouping import (
     Assignments,
-    group_projection_directions,
+    groupProjectionDirections,
 )
-from xmippPyModules.coneGroupingTools.euler import EulerAngles, euler_zyz_to_matrix
+from xmippPyModules.coneGroupingTools.euler import EulerAngles, eulerZyzToMatrix
 from xmippPyModules.coneGroupingTools.references import (
-    deduplicate_with_symmetry,
-    generate_reference_orientations,
-    min_distance_between_directions,
+    deduplicateWithSymmetry,
+    generateReferenceOrientations,
+    minDistanceBetweenDirections,
 )
 from xmippPyModules.coneGroupingTools.symmetry import (
     SUPPORTED_SYMMETRIES,
-    generate_symmetries,
+    generateSymmetries,
 )
 
 # Xmipp STAR labels without the leading underscore used in the file.
@@ -64,7 +64,7 @@ ASSIGNMENT_FALLBACK_COL = "assignment_fallback"
 PARTICLE_COUNT_COL = "n_particles"
 
 
-def get_projection_alignment(data: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+def getProjectionAlignment(data: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     """Convert Xmipp projection rows to orientation matrices and centering shifts.
 
     The input angles are in degrees. An omitted flip column means no input
@@ -82,9 +82,9 @@ def get_projection_alignment(data: pd.DataFrame) -> tuple[np.ndarray, np.ndarray
         .apply(pd.to_numeric, errors="coerce")
         .to_numpy(dtype=float, copy=True, na_value=np.nan)
     )
-    invalid_columns = ~np.isfinite(geometry).all(axis=0)
-    if invalid_columns.any():
-        invalid = [column for column, bad in zip(columns, invalid_columns) if bad]
+    invalidColumns = ~np.isfinite(geometry).all(axis=0)
+    if invalidColumns.any():
+        invalid = [column for column, bad in zip(columns, invalidColumns) if bad]
         raise ValueError(
             f"Expected finite numeric values in columns: {', '.join(invalid)}"
         )
@@ -101,70 +101,70 @@ def get_projection_alignment(data: pd.DataFrame) -> tuple[np.ndarray, np.ndarray
         psi[flipped] *= -1
         shifts[flipped, 0] *= -1
 
-    return euler_zyz_to_matrix(EulerAngles(rot=rot, tilt=tilt, psi=psi)), shifts
+    return eulerZyzToMatrix(EulerAngles(rot=rot, tilt=tilt, psi=psi)), shifts
 
 
-def prepare_assignment_columns(data: pd.DataFrame, group_column: str) -> pd.DataFrame:
+def prepareAssignmentColumns(data: pd.DataFrame, groupColumn: str) -> pd.DataFrame:
     """Validate output names and preserve any previous default grouping."""
     diagnostics = {ANGULAR_DISTANCE_COL, ASSIGNMENT_FALLBACK_COL}
-    generated_columns = diagnostics | {ANGLE_PSI_COL, FLIP_COL, SHIFT_X_COL, SHIFT_Y_COL}
-    if group_column in generated_columns:
-        raise ValueError(f"Group output column {group_column!r} is reserved")
+    generatedColumns = diagnostics | {ANGLE_PSI_COL, FLIP_COL, SHIFT_X_COL, SHIFT_Y_COL}
+    if groupColumn in generatedColumns:
+        raise ValueError(f"Group output column {groupColumn!r} is reserved")
     if collisions := diagnostics.intersection(data.columns):
         raise ValueError(
             "Input metadata already has diagnostic columns: "
             f"{', '.join(sorted(collisions))}"
         )
-    if group_column not in data.columns:
+    if groupColumn not in data.columns:
         return data
 
     # If the grouping column is already present, accept only the default name
-    if group_column != CONE_GROUP_COL:
+    if groupColumn != CONE_GROUP_COL:
         raise ValueError(
-            f"Group output column {group_column!r} already exists in input metadata"
+            f"Group output column {groupColumn!r} already exists in input metadata"
         )
 
     # And add an "input_" prefix to the input group column
     prefix = f"input_{CONE_GROUP_COL}"
-    previous_group_column = prefix
+    previousGroupColumn = prefix
     suffix = 2
-    while previous_group_column in data.columns:
-        previous_group_column = f"{prefix}_{suffix}"
+    while previousGroupColumn in data.columns:
+        previousGroupColumn = f"{prefix}_{suffix}"
         suffix += 1
-    return data.rename(columns={CONE_GROUP_COL: previous_group_column})
+    return data.rename(columns={CONE_GROUP_COL: previousGroupColumn})
 
 
-def build_assignment_metadata(
+def buildAssignmentMetadata(
     data: pd.DataFrame,
     assignments: Assignments,
-    alignment_psi: np.ndarray,
+    alignmentPsi: np.ndarray,
     flip: np.ndarray,
-    aligned_shifts: np.ndarray,
-    group_column: str,
+    alignedShifts: np.ndarray,
+    groupColumn: str,
 ) -> pd.DataFrame:
     """
     Build one metadata row per assignment.
 
     Alignment arrays must follow the same order as ``assignments``.
-    ``assignments.particle_indices`` selects positional rows from
+    ``assignments.particleIndices`` selects positional rows from
     ``data``, whose order remains the original input particle order.
     Input rows are copied before modification.
     Output group identifiers are one-based.
     """
-    result = data.iloc[assignments.particle_indices].copy().reset_index(drop=True)
-    result[ANGULAR_DISTANCE_COL] = np.rad2deg(assignments.angular_distances)
+    result = data.iloc[assignments.particleIndices].copy().reset_index(drop=True)
+    result[ANGULAR_DISTANCE_COL] = np.rad2deg(assignments.angularDistances)
     result[ASSIGNMENT_FALLBACK_COL] = assignments.fallback.astype(np.int8)
 
-    result[group_column] = assignments.group_indices.astype(np.int64) + 1
-    result[ANGLE_PSI_COL] = np.rad2deg(alignment_psi)
+    result[groupColumn] = assignments.groupIndices.astype(np.int64) + 1
+    result[ANGLE_PSI_COL] = np.rad2deg(alignmentPsi)
     result[FLIP_COL] = flip.astype(np.int8)
-    result[SHIFT_X_COL] = aligned_shifts[:, 0]
-    result[SHIFT_Y_COL] = aligned_shifts[:, 1]
+    result[SHIFT_X_COL] = alignedShifts[:, 0]
+    result[SHIFT_Y_COL] = alignedShifts[:, 1]
 
     return result
 
 
-def build_reference_metadata(
+def buildReferenceMetadata(
     angles: EulerAngles,
     assignments: Assignments,
 ) -> pd.DataFrame:
@@ -174,22 +174,22 @@ def build_reference_metadata(
     Counts describe memberships, so their sum equals the number of
     assignments rather than necessarily the number of input particles.
     """
-    n_references = len(angles.rot)
+    nReferences = len(angles.rot)
 
     return pd.DataFrame(
         {
-            CONE_GROUP_COL: np.arange(1, n_references + 1),
+            CONE_GROUP_COL: np.arange(1, nReferences + 1),
             ANGLE_ROT_COL: np.rad2deg(angles.rot),
             ANGLE_TILT_COL: np.rad2deg(angles.tilt),
             ANGLE_PSI_COL: np.rad2deg(angles.psi),
             PARTICLE_COUNT_COL: np.bincount(
-                assignments.group_indices, minlength=n_references
+                assignments.groupIndices, minlength=nReferences
             ),
         }
     )
 
 
-def build_argument_parser() -> argparse.ArgumentParser:
+def buildArgumentParser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         formatter_class=argparse.ArgumentDefaultsHelpFormatter
     )
@@ -292,7 +292,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
 
 
 def main():
-    parser = build_argument_parser()
+    parser = buildArgumentParser()
     args = parser.parse_args()
     if args.n_groups <= 0:
         parser.error("--n-groups must be positive")
@@ -324,7 +324,7 @@ def main():
             parser.error(f"Output directory does not exist: {path.parent}")
 
     try:
-        symmetries = generate_symmetries(sym=args.symmetry_group)
+        symmetries = generateSymmetries(sym=args.symmetry_group)
     except (ValueError, RuntimeError) as exc:
         parser.error(str(exc))
 
@@ -332,93 +332,91 @@ def main():
         data = starfile.read(args.input_xmd)
         if not isinstance(data, pd.DataFrame):
             raise ValueError("Expected a single particle metadata table in one XMD data block")
-        data = prepare_assignment_columns(data, args.out_group_column)
-        particle_matrices, shifts = get_projection_alignment(data)
+        data = prepareAssignmentColumns(data, args.out_group_column)
+        particleMatrices, shifts = getProjectionAlignment(data)
     except (OSError, ValueError) as exc:
         parser.error(f"{args.input_xmd}: {exc}")
 
-    reference_angles, reference_matrices = generate_reference_orientations(
-        n=args.n_groups
-    )
-    reference_directions = reference_matrices[:, 2, :]
+    referenceAngles, referenceMatrices = generateReferenceOrientations(n=args.n_groups)
+    referenceDirections = referenceMatrices[:, 2, :]
 
     if args.deduplicate_references:
-        threshold = 0.5 * min_distance_between_directions(
-            reference_directions, consider_mirrors=True
+        threshold = 0.5 * minDistanceBetweenDirections(
+            referenceDirections, considerMirrors=True
         )
-        keep_mask = deduplicate_with_symmetry(
-            directions=reference_directions,
+        keepMask = deduplicateWithSymmetry(
+            directions=referenceDirections,
             symmetries=symmetries,
-            angular_distance_threshold=threshold,
-            batch_size=args.grouping_batch_size,
-            consider_mirrors=True,
+            angularDistanceThreshold=threshold,
+            batchSize=args.grouping_batch_size,
+            considerMirrors=True,
         )
-        reference_angles = reference_angles[keep_mask]
-        reference_matrices = reference_matrices[keep_mask]
-        reference_directions = reference_matrices[:, 2, :]
+        referenceAngles = referenceAngles[keepMask]
+        referenceMatrices = referenceMatrices[keepMask]
+        referenceDirections = referenceMatrices[:, 2, :]
 
-    particle_directions = particle_matrices[..., 2, :]
+    particleDirections = particleMatrices[..., 2, :]
 
     try:
-        assignments = group_projection_directions(
-            directions=particle_directions,
-            references=reference_directions,
+        assignments = groupProjectionDirections(
+            directions=particleDirections,
+            references=referenceDirections,
             symmetries=symmetries,
-            consider_mirrors=True,
-            batch_size=args.grouping_batch_size,
+            considerMirrors=True,
+            batchSize=args.grouping_batch_size,
             mode=args.grouping_mode,
-            angular_radius=(
+            angularRadius=(
                 None
                 if args.angular_radius_deg is None
                 else np.deg2rad(args.angular_radius_deg)
             ),
-            unassigned_policy=args.unassigned_policy,
+            unassignedPolicy=args.unassigned_policy,
         )
     except ValueError as exc:
         parser.error(str(exc))
-    del particle_directions, reference_directions
+    del particleDirections, referenceDirections
 
     print(
-        f"Maximum distance from particle to reference: {assignments.angular_distances.max()}"
+        f"Maximum distance from particle to reference: {assignments.angularDistances.max()}"
     )
     print(
-        f"Mean distance from particle to reference: {assignments.angular_distances.mean()}"
+        f"Mean distance from particle to reference: {assignments.angularDistances.mean()}"
     )
 
-    alignment_psi, flip, aligned_shifts = align_assignments(
-        particle_matrices_3d=particle_matrices,
-        particle_shifts_2d=shifts,
-        reference_matrices_3d=reference_matrices,
+    alignmentPsi, flip, alignedShifts = alignAssignments(
+        particleMatrices3d=particleMatrices,
+        particleShifts2d=shifts,
+        referenceMatrices3d=referenceMatrices,
         assignments=assignments,
         symmetries=symmetries,
-        batch_size=args.grouping_batch_size,
+        batchSize=args.grouping_batch_size,
     )
     del symmetries
-    del particle_matrices, reference_matrices
+    del particleMatrices, referenceMatrices
 
-    output_data = build_assignment_metadata(
+    outputData = buildAssignmentMetadata(
         data=data,
         assignments=assignments,
-        alignment_psi=alignment_psi,
+        alignmentPsi=alignmentPsi,
         flip=flip,
-        aligned_shifts=aligned_shifts,
-        group_column=args.out_group_column,
+        alignedShifts=alignedShifts,
+        groupColumn=args.out_group_column,
     )
     try:
-        starfile.write(data=output_data, filename=args.out_star)
+        starfile.write(data=outputData, filename=args.out_star)
         if args.out_reference_md is not None:
-            reference_md = build_reference_metadata(
-                angles=reference_angles,
+            referenceMd = buildReferenceMetadata(
+                angles=referenceAngles,
                 assignments=assignments,
             )
-            starfile.write(data=reference_md, filename=args.out_reference_md)
+            starfile.write(data=referenceMd, filename=args.out_reference_md)
     except OSError as exc:
         parser.error(str(exc))
 
-    fallback_count = int(assignments.fallback.sum())
-    if fallback_count:
+    fallbackCount = int(assignments.fallback.sum())
+    if fallbackCount:
         print(
-            f"WARNING: nearest-reference fallback used for {fallback_count}/{len(data)} "
+            f"WARNING: nearest-reference fallback used for {fallbackCount}/{len(data)} "
             f"particles; see {ASSIGNMENT_FALLBACK_COL} in the output.",
             file=sys.stderr,
         )

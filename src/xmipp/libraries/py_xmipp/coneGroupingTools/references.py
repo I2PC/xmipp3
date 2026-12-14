@@ -6,14 +6,14 @@ import math
 
 import numpy as np
 
-from .euler import EulerAngles, euler_zyz_to_matrix
-from .symmetry import symmetry_adjusted_directions
+from .euler import EulerAngles, eulerZyzToMatrix
+from .symmetry import symmetryAdjustedDirections
 
 
 # Implementation by Oier Lauzirika Zarrabeitia, copied with permission
 # from Factorem (https://github.com/oierlauzi/factorem).
 # Docstring added by Andrés Contreras.
-def sample_projection_directions(n: int) -> np.ndarray:
+def sampleProjectionDirections(n: int) -> np.ndarray:
     """
     Generate approximately uniform directions over a hemisphere.
 
@@ -44,13 +44,13 @@ def sample_projection_directions(n: int) -> np.ndarray:
     return out
 
 
-def generate_reference_orientations(
+def generateReferenceOrientations(
     n: int,
 ) -> tuple[EulerAngles, np.ndarray]:
     """Generate reference orientations over the hemisphere with z >= 0.
 
     Viewing directions follow the Fibonacci sampling used by
-    ``sample_projection_directions``. Each reference has zero psi,
+    ``sampleProjectionDirections``. Each reference has zero psi,
     fixing the target in-plane orientation for subsequent alignment.
 
     Parameters
@@ -69,21 +69,21 @@ def generate_reference_orientations(
     if n <= 0:
         raise ValueError("The number of references must be positive")
 
-    spherical = sample_projection_directions(n)
+    spherical = sampleProjectionDirections(n)
     angles = EulerAngles(
         rot=spherical[:, 0],
         tilt=spherical[:, 1],
         psi=np.zeros(n),
     )
-    return angles, euler_zyz_to_matrix(angles)
+    return angles, eulerZyzToMatrix(angles)
 
 
-def deduplicate_with_symmetry(
+def deduplicateWithSymmetry(
     directions: np.ndarray,
     symmetries: np.ndarray,
-    angular_distance_threshold: float,
-    batch_size: int,
-    consider_mirrors: bool,
+    angularDistanceThreshold: float,
+    batchSize: int,
+    considerMirrors: bool,
 ) -> np.ndarray:
     """
     Eliminate from the set of directions those that are closer than a certain
@@ -99,13 +99,13 @@ def deduplicate_with_symmetry(
     symmetries : np.ndarray
         Array of shape ``(m, 3, 3)`` whose elements are rotation matrices corresponding
         to the symmetries of the volume.
-    angular_distance_threshold : float
+    angularDistanceThreshold : float
         Threshold in radians under which two references are considered to be equivalent.
-    batch_size : int
+    batchSize : int
         Batch size for processing the references when computing pairwise distances.
         The full distance matrix has shape ``(m, n, n)`` when accounting for symmetries,
         so batching can be used to reduce the memory cost of this function.
-    consider_mirrors : bool
+    considerMirrors : bool
         If True, antipodal (or sufficiently close to antipodal) viewing directions
         are considered equivalent.
 
@@ -115,40 +115,40 @@ def deduplicate_with_symmetry(
         Boolean mask of shape ``(n,)`` indicating which directions should be kept.
     """
     # Convert angular distance to a cosine value
-    cosine_threshold = np.cos(angular_distance_threshold)
-    n_references = len(directions)
+    cosineThreshold = np.cos(angularDistanceThreshold)
+    nReferences = len(directions)
 
-    available = np.ones(n_references, dtype=bool)
+    available = np.ones(nReferences, dtype=bool)
 
-    symmetric_references = symmetry_adjusted_directions(directions, symmetries)
+    symmetricReferences = symmetryAdjustedDirections(directions, symmetries)
 
-    for i in range(n_references):
+    for i in range(nReferences):
         # An eliminated reference must not eliminate other references
         if not available[i]:
             continue
 
-        reference_sym = symmetric_references[i]  # (m, 3)
+        referenceSym = symmetricReferences[i]  # (m, 3)
 
         # Only compare with later references to avoid self-comparison
         # and ensure first reference wins
-        for start in range(i + 1, n_references, batch_size):
-            end = min(start + batch_size, n_references)
+        for start in range(i + 1, nReferences, batchSize):
+            end = min(start + batchSize, nReferences)
 
             candidates = directions[start:end]
 
-            # reference_sym: (m, 3)
+            # referenceSym: (m, 3)
             # candidates:    (batch, 3)
             # cosines:       (m, batch)
-            cosines = reference_sym @ candidates.T
+            cosines = referenceSym @ candidates.T
 
-            if consider_mirrors:
+            if considerMirrors:
                 np.abs(cosines, out=cosines)
 
             # Minimum angular distance over all equivalent orientations corresponds to
             # maximum cosine similarity
-            max_cosines = np.max(cosines, axis=0)
+            maxCosines = np.max(cosines, axis=0)
 
-            eliminate = max_cosines > cosine_threshold
+            eliminate = maxCosines > cosineThreshold
 
             # Bitwise AND to ensure eliminated references stay eliminated
             available[start:end] &= ~eliminate
@@ -156,8 +156,8 @@ def deduplicate_with_symmetry(
     return available
 
 
-def min_distance_between_directions(
-    directions: np.ndarray, consider_mirrors: bool
+def minDistanceBetweenDirections(
+    directions: np.ndarray, considerMirrors: bool
 ) -> float:
     """
     Returns the minimum angular distance between each pair of directions having
@@ -167,7 +167,7 @@ def min_distance_between_directions(
     ----------
     directions : np.ndarray
         Unit direction vectors with shape ``(n, 3)``.
-    consider_mirrors : bool, optional
+    considerMirrors : bool, optional
         If True, antipodal directions are considered equivalent, so the
         angular distance is computed from the absolute dot product.
         Default is False.
@@ -179,18 +179,18 @@ def min_distance_between_directions(
         positions in the input array. Returns ``np.inf`` for a single
         direction.
     """
-    n_directions = len(directions)
-    if n_directions == 1:
+    nDirections = len(directions)
+    if nDirections == 1:
         return np.inf
 
     cosines = directions @ directions.T
 
-    if consider_mirrors:
+    if considerMirrors:
         np.abs(cosines, out=cosines)
 
     np.fill_diagonal(cosines, -np.inf)  # avoid distance from a direction to itself
 
-    max_cosine = np.max(cosines)
-    max_cosine = np.clip(max_cosine, -1.0, 1.0)
+    maxCosine = np.max(cosines)
+    maxCosine = np.clip(maxCosine, -1.0, 1.0)
 
-    return np.arccos(max_cosine)
+    return np.arccos(maxCosine)

@@ -37,9 +37,7 @@ class EulerAngles:
 
 # Adapted from Oier Lauzirika Zarrabeitia's implementation in Factorem
 # (https://github.com/oierlauzi/factorem) to accept an EulerAngles object.
-def euler_zyz_to_matrix(
-    angles: EulerAngles, out: np.ndarray | None = None
-) -> np.ndarray:
+def eulerZyzToMatrix(angles: EulerAngles, out: np.ndarray | None = None) -> np.ndarray:
     """
     Convert ZYZ Euler angles to rotation matrices. Input angles are given in
     radians and may have any broadcast-compatible shapes.
@@ -72,20 +70,20 @@ def euler_zyz_to_matrix(
     -----
     With the convention used by this implementation, the projection direction is
     given by the third row of the rotation matrix. This can be extracted by
-    doing ``euler_zyz_to_matrix(...)[..., 2, :]``.
+    doing ``eulerZyzToMatrix(...)[..., 2, :]``.
     """
     rot = angles.rot
     tilt = angles.tilt
     psi = angles.psi
 
     # Create the output
-    batch_shape = np.broadcast_shapes(rot.shape, tilt.shape, psi.shape)
-    result_shape = batch_shape + (3, 3)
+    batchShape = np.broadcast_shapes(rot.shape, tilt.shape, psi.shape)
+    resultShape = batchShape + (3, 3)
     dtype = angles.rot.dtype
 
     if out is None:
-        out = np.empty(result_shape, dtype=dtype)
-    elif out.shape != result_shape or out.dtype != dtype:
+        out = np.empty(resultShape, dtype=dtype)
+    elif out.shape != resultShape or out.dtype != dtype:
         raise RuntimeError("Invalid output array was provided")
 
     ai = rot

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .symmetry import symmetry_adjusted_directions
+from .symmetry import symmetryAdjustedDirections
 
 
 @dataclass
@@ -21,19 +21,19 @@ class Assignments:
 
     Nearest-reference grouping produces one assignment per particle.
     Threshold grouping can produce several; with complete coverage,
-    ``m >= n_particles``.
+    ``m >= nParticles``.
 
     Attributes
     ----------
-    particle_indices : np.ndarray
+    particleIndices : np.ndarray
         Zero-based positional indices into the input particle arrays.
         These are not metadata identifiers such as ``itemId``.
-    group_indices : np.ndarray
+    groupIndices : np.ndarray
         Zero-based indices into the reference arrays.
-    symmetry_indices : np.ndarray
+    symmetryIndices : np.ndarray
         Zero-based indices into the symmetry array. For each assignment,
         the selected operation acts on the particle as ``E @ S``.
-    angular_distances : np.ndarray
+    angularDistances : np.ndarray
         Minimum angular distances in radians, accounting for symmetry
         and, when enabled, antipodal equivalence.
     fallback : np.ndarray
@@ -42,17 +42,17 @@ class Assignments:
         in nearest-reference mode.
     """
 
-    particle_indices: np.ndarray
-    group_indices: np.ndarray
-    symmetry_indices: np.ndarray
-    angular_distances: np.ndarray
+    particleIndices: np.ndarray
+    groupIndices: np.ndarray
+    symmetryIndices: np.ndarray
+    angularDistances: np.ndarray
     fallback: np.ndarray
 
 
-def _best_reference_matches(
+def bestReferenceMatches(
     directions: np.ndarray,
-    references_sym: np.ndarray,
-    consider_mirrors: bool,
+    referencesSym: np.ndarray,
+    considerMirrors: bool,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     Find the best symmetry match for each direction-reference pair.
@@ -61,64 +61,64 @@ def _best_reference_matches(
     ----------
     directions : np.ndarray
         Unit directions for one batch, shape ``(batch, 3)``.
-    references_sym : np.ndarray
-        Symmetry-adjusted references, shape ``(n_references, n_symmetries, 3)``.
-    consider_mirrors : bool
+    referencesSym : np.ndarray
+        Symmetry-adjusted references, shape ``(nReferences, nSymmetries, 3)``.
+    considerMirrors : bool
         Whether antipodal directions are treated as equivalent.
 
     Returns
     -------
-    best_cosines : np.ndarray
-        Maximum matching cosines, shape ``(batch, n_references)``.
-    symmetry_indices : np.ndarray
+    bestCosines : np.ndarray
+        Maximum matching cosines, shape ``(batch, nReferences)``.
+    symmetryIndices : np.ndarray
         Selected symmetry indices with the same shape. Exact ties
         select the first symmetry in the supplied order.
     """
-    # cosines is shape (batch, n_references, n_symmetries)
-    cosines = np.tensordot(directions, references_sym, axes=([1], [2]))
+    # cosines is shape (batch, nReferences, nSymmetries)
+    cosines = np.tensordot(directions, referencesSym, axes=([1], [2]))
 
     if not np.isfinite(cosines).all():
         raise ValueError("Matching cosines must be finite")
 
-    if consider_mirrors:
+    if considerMirrors:
         np.abs(cosines, out=cosines)
 
-    symmetry_indices = np.argmax(cosines, axis=2)
-    best_cosines = np.take_along_axis(cosines, symmetry_indices[..., None], axis=2)[
+    symmetryIndices = np.argmax(cosines, axis=2)
+    bestCosines = np.take_along_axis(cosines, symmetryIndices[..., None], axis=2)[
         ..., 0
     ]
 
-    return best_cosines, symmetry_indices
+    return bestCosines, symmetryIndices
 
 
-def _minimum_covering_cosine(
+def minimumCoveringCosine(
     directions: np.ndarray,
-    references_sym: np.ndarray,
+    referencesSym: np.ndarray,
     *,
-    consider_mirrors: bool,
-    batch_size: int,
+    considerMirrors: bool,
+    batchSize: int,
 ) -> float:
     """Return the largest cosine cutoff that covers every direction."""
-    worst_nearest_cosine = float("+inf")
-    for _, _, best_cosines, _ in _iter_reference_matches(
-        directions, references_sym, consider_mirrors, batch_size
+    worstNearestCosine = float("+inf")
+    for _, _, bestCosines, _ in iterReferenceMatches(
+        directions, referencesSym, considerMirrors, batchSize
     ):
-        batch_worst = best_cosines.max(axis=1).min()
-        worst_nearest_cosine = min(worst_nearest_cosine, batch_worst)
+        batchWorst = bestCosines.max(axis=1).min()
+        worstNearestCosine = min(worstNearestCosine, batchWorst)
 
-    return worst_nearest_cosine
+    return worstNearestCosine
 
 
-def group_projection_directions(
+def groupProjectionDirections(
     directions: np.ndarray,
     references: np.ndarray,
     symmetries: np.ndarray,
-    consider_mirrors: bool = True,
-    batch_size: int = 1024,
+    considerMirrors: bool = True,
+    batchSize: int = 1024,
     *,
     mode: str = "nearest",
-    angular_radius: float | None = None,
-    unassigned_policy: str = "error",
+    angularRadius: float | None = None,
+    unassignedPolicy: str = "error",
 ) -> Assignments:
     """
     Assign directions to references under volume symmetry.
@@ -126,24 +126,24 @@ def group_projection_directions(
     Parameters
     ----------
     directions : np.ndarray
-        Unit particle directions, shape ``(n_particles, 3)``.
+        Unit particle directions, shape ``(nParticles, 3)``.
     references : np.ndarray
-        Unit reference directions, shape ``(n_references, 3)``.
+        Unit reference directions, shape ``(nReferences, 3)``.
     symmetries : np.ndarray
-        Volume symmetry matrices, shape ``(n_symmetries, 3, 3)``.
+        Volume symmetry matrices, shape ``(nSymmetries, 3, 3)``.
         The identity must be included.
-    consider_mirrors : bool, optional
+    considerMirrors : bool, optional
         Treat antipodal directions as equivalent.
-    batch_size : int, optional
+    batchSize : int, optional
         Positive number of particles processed per batch.
     mode : {"nearest", "threshold", "min-threshold"}, optional
         Select the nearest reference or all references within the radius.
         Min-threshold uses the smallest radius that covers every direction.
-    angular_radius : float or None, optional
+    angularRadius : float or None, optional
         Inclusive angular radius in radians, required only in threshold
         mode. Range: [0, pi/2] with antipodal equivalence, otherwise [0, pi].
         Membership allows a small tolerance in cosine space for round-off.
-    unassigned_policy : {"error", "nearest"}, optional
+    unassignedPolicy : {"error", "nearest"}, optional
         In threshold mode, fail if any particle is uncovered or assign
         uncovered particles to their nearest reference. Nondefault values
         are rejected outside threshold mode.
@@ -160,188 +160,186 @@ def group_projection_directions(
     ------
     ValueError
         For invalid options, nonfinite matching cosines, or uncovered
-        particles when ``unassigned_policy="error"``. Coverage failures
+        particles when ``unassignedPolicy="error"``. Coverage failures
         report the uncovered count and percentage and suggest a covering radius.
     """
     if mode not in ("nearest", "threshold", "min-threshold"):
         raise ValueError("mode must be 'nearest', 'threshold' or 'min-threshold'")
-    if batch_size <= 0:
+    if batchSize <= 0:
         raise ValueError("batch_size must be positive")
     if len(references) == 0 or len(symmetries) == 0:
         raise ValueError("At least one reference and one symmetry are required")
     if len(directions) == 0:
         raise ValueError("At least one particle is required")
-    if unassigned_policy not in ("error", "nearest"):
+    if unassignedPolicy not in ("error", "nearest"):
         raise ValueError("unassigned_policy must be 'error' or 'nearest'")
     if mode == "threshold":
-        max_radius = np.pi / 2 if consider_mirrors else np.pi
+        maxRadius = np.pi / 2 if considerMirrors else np.pi
         if (
-            angular_radius is None
-            or not np.isfinite(angular_radius)
-            or not 0 <= angular_radius <= max_radius
+            angularRadius is None
+            or not np.isfinite(angularRadius)
+            or not 0 <= angularRadius <= maxRadius
         ):
             raise ValueError(
-                f"angular_radius must be finite and between 0 and {max_radius} radians"
+                f"angular_radius must be finite and between 0 and {maxRadius} radians"
             )
-    elif angular_radius is not None or unassigned_policy != "error":
+    elif angularRadius is not None or unassignedPolicy != "error":
         raise ValueError("Radius and fallback options require threshold mode")
 
-    references_sym = symmetry_adjusted_directions(references, symmetries)
+    referencesSym = symmetryAdjustedDirections(references, symmetries)
     if mode == "nearest":
-        return _group_to_nearest(
-            directions, references_sym, consider_mirrors, batch_size
-        )
+        return groupToNearest(directions, referencesSym, considerMirrors, batchSize)
 
     if mode == "min-threshold":
-        cosine_threshold = _minimum_covering_cosine(
+        cosineThreshold = minimumCoveringCosine(
             directions,
-            references_sym,
-            consider_mirrors=consider_mirrors,
-            batch_size=batch_size,
+            referencesSym,
+            considerMirrors=considerMirrors,
+            batchSize=batchSize,
         )
-        angular_radius = np.arccos(np.clip(cosine_threshold, -1.0, 1.0))
+        angularRadius = np.arccos(np.clip(cosineThreshold, -1.0, 1.0))
     else:
         # Allow round-off in the computed dot products at a fixed boundary.
         roundoff = 8 * np.finfo(np.float64).eps
-        cosine_threshold = np.cos(angular_radius) - roundoff
+        cosineThreshold = np.cos(angularRadius) - roundoff
 
-    return _group_with_threshold(
+    return groupWithThreshold(
         directions,
-        references_sym,
-        consider_mirrors,
-        batch_size,
-        cosine_threshold=cosine_threshold,
-        angular_radius=angular_radius,
-        unassigned_policy=unassigned_policy,
+        referencesSym,
+        considerMirrors,
+        batchSize,
+        cosineThreshold=cosineThreshold,
+        angularRadius=angularRadius,
+        unassignedPolicy=unassignedPolicy,
     )
 
 
-def _iter_reference_matches(
+def iterReferenceMatches(
     directions: np.ndarray,
-    references_sym: np.ndarray,
-    consider_mirrors: bool,
-    batch_size: int,
+    referencesSym: np.ndarray,
+    considerMirrors: bool,
+    batchSize: int,
 ) -> Iterator[tuple[int, int, np.ndarray, np.ndarray]]:
     """
     Iterate over directions in batches, returning for each reference the best matching
     symmetry.
     """
-    for start in range(0, len(directions), batch_size):
-        end = min(start + batch_size, len(directions))
-        best_cosines, best_symmetries = _best_reference_matches(
-            directions[start:end], references_sym, consider_mirrors
+    for start in range(0, len(directions), batchSize):
+        end = min(start + batchSize, len(directions))
+        bestCosines, bestSymmetries = bestReferenceMatches(
+            directions[start:end], referencesSym, considerMirrors
         )
-        yield start, end, best_cosines, best_symmetries
+        yield start, end, bestCosines, bestSymmetries
 
 
 # The nearest and threshold grouping approaches are based on Oier
 # Lauzirika Zarrabeitia's work in Factorem
 # (https://github.com/oierlauzi/factorem)
-def _group_to_nearest(
+def groupToNearest(
     directions: np.ndarray,
-    references_sym: np.ndarray,
-    consider_mirrors: bool = True,
-    batch_size: int = 1024,
+    referencesSym: np.ndarray,
+    considerMirrors: bool = True,
+    batchSize: int = 1024,
 ) -> Assignments:
     """
     Assign each direction to its closest reference direction, taking underlying
     group symmetries into account.
     """
-    n_particles = len(directions)
+    nParticles = len(directions)
 
-    group_indices = np.empty(n_particles, dtype=np.intp)
-    symmetry_indices = np.empty(n_particles, dtype=np.intp)
-    nearest_distances = np.empty(n_particles, dtype=float)
+    groupIndices = np.empty(nParticles, dtype=np.intp)
+    symmetryIndices = np.empty(nParticles, dtype=np.intp)
+    nearestDistances = np.empty(nParticles, dtype=float)
 
-    for start, end, best_cosines, best_symmetries in _iter_reference_matches(
-        directions, references_sym, consider_mirrors, batch_size
+    for start, end, bestCosines, bestSymmetries in iterReferenceMatches(
+        directions, referencesSym, considerMirrors, batchSize
     ):
         rows = np.arange(end - start)
 
-        selected_groups = np.argmax(best_cosines, axis=1)
+        selectedGroups = np.argmax(bestCosines, axis=1)
 
-        group_indices[start:end] = selected_groups
-        symmetry_indices[start:end] = best_symmetries[rows, selected_groups]
-        nearest_distances[start:end] = np.arccos(
-            np.clip(best_cosines[rows, selected_groups], -1.0, 1.0)
+        groupIndices[start:end] = selectedGroups
+        symmetryIndices[start:end] = bestSymmetries[rows, selectedGroups]
+        nearestDistances[start:end] = np.arccos(
+            np.clip(bestCosines[rows, selectedGroups], -1.0, 1.0)
         )
 
     return Assignments(
-        particle_indices=np.arange(n_particles),
-        group_indices=group_indices,
-        symmetry_indices=symmetry_indices,
-        angular_distances=nearest_distances,
-        fallback=np.zeros(n_particles, dtype=bool),
+        particleIndices=np.arange(nParticles),
+        groupIndices=groupIndices,
+        symmetryIndices=symmetryIndices,
+        angularDistances=nearestDistances,
+        fallback=np.zeros(nParticles, dtype=bool),
     )
 
 
-def _group_with_threshold(
+def groupWithThreshold(
     directions: np.ndarray,
-    references_sym: np.ndarray,
-    consider_mirrors: bool = True,
-    batch_size: int = 1024,
+    referencesSym: np.ndarray,
+    considerMirrors: bool = True,
+    batchSize: int = 1024,
     *,
-    cosine_threshold: float,
-    angular_radius: float,
-    unassigned_policy: str = "error",
+    cosineThreshold: float,
+    angularRadius: float,
+    unassignedPolicy: str = "error",
 ) -> Assignments:
     """
     Group each direction with every reference that meets the cosine cutoff.
 
     The angular radius is used only in the coverage error message.
     """
-    n_particles = len(directions)
+    nParticles = len(directions)
     chunks: list[Assignments] = []
-    nearest_distances = np.empty(n_particles, dtype=float)
-    uncovered = np.empty(n_particles, dtype=bool)
+    nearestDistances = np.empty(nParticles, dtype=float)
+    uncovered = np.empty(nParticles, dtype=bool)
 
-    for start, end, best_cosines, best_symmetries in _iter_reference_matches(
-        directions, references_sym, consider_mirrors, batch_size
+    for start, end, bestCosines, bestSymmetries in iterReferenceMatches(
+        directions, referencesSym, considerMirrors, batchSize
     ):
         rows = np.arange(end - start)
-        angles = np.arccos(np.clip(best_cosines, -1.0, 1.0))
+        angles = np.arccos(np.clip(bestCosines, -1.0, 1.0))
 
         # Save nearest distances for reporting later in case of uncovered particles
-        nearest_groups = np.argmax(best_cosines, axis=1)
-        nearest_distances[start:end] = angles[rows, nearest_groups]
+        nearestGroups = np.argmax(bestCosines, axis=1)
+        nearestDistances[start:end] = angles[rows, nearestGroups]
 
-        membership = best_cosines >= cosine_threshold
+        membership = bestCosines >= cosineThreshold
         missing = ~membership.any(axis=1)
         uncovered[start:end] = missing
-        if unassigned_policy == "nearest":
-            membership[rows[missing], nearest_groups[missing]] = True
+        if unassignedPolicy == "nearest":
+            membership[rows[missing], nearestGroups[missing]] = True
 
-        particle_rows, groups = np.nonzero(membership)
-        distances = angles[particle_rows, groups]
-        fallback = missing[particle_rows]
+        particleRows, groups = np.nonzero(membership)
+        distances = angles[particleRows, groups]
+        fallback = missing[particleRows]
 
         chunks.append(
             Assignments(
-                particle_indices=particle_rows + start,
-                group_indices=groups,
-                symmetry_indices=best_symmetries[particle_rows, groups],
-                angular_distances=distances,
+                particleIndices=particleRows + start,
+                groupIndices=groups,
+                symmetryIndices=bestSymmetries[particleRows, groups],
+                angularDistances=distances,
                 fallback=fallback,
             )
         )
 
-    if uncovered.any() and unassigned_policy == "error":
-        missing_indices = np.flatnonzero(uncovered)
+    if uncovered.any() and unassignedPolicy == "error":
+        missingIndices = np.flatnonzero(uncovered)
         # Round upwards so copying the reported radius does not under-cover.
-        covering_radius = np.ceil(np.rad2deg(nearest_distances.max()))
+        coveringRadius = np.ceil(np.rad2deg(nearestDistances.max()))
 
         raise ValueError(
-            f"{len(missing_indices)}/{n_particles} particles "
-            f"({100 * len(missing_indices) / n_particles:.2f}%) have no reference "
-            f"within the specified radius of {np.rad2deg(angular_radius):.4f} deg. "
-            f"A radius of at least {covering_radius} covers this dataset "
+            f"{len(missingIndices)}/{nParticles} particles "
+            f"({100 * len(missingIndices) / nParticles:.2f}%) have no reference "
+            f"within the specified radius of {np.rad2deg(angularRadius):.4f} deg. "
+            f"A radius of at least {coveringRadius} covers this dataset "
             "with these references."
         )
 
     return Assignments(
-        particle_indices=np.concatenate([c.particle_indices for c in chunks]),
-        group_indices=np.concatenate([c.group_indices for c in chunks]),
-        symmetry_indices=np.concatenate([c.symmetry_indices for c in chunks]),
-        angular_distances=np.concatenate([c.angular_distances for c in chunks]),
+        particleIndices=np.concatenate([c.particleIndices for c in chunks]),
+        groupIndices=np.concatenate([c.groupIndices for c in chunks]),
+        symmetryIndices=np.concatenate([c.symmetryIndices for c in chunks]),
+        angularDistances=np.concatenate([c.angularDistances for c in chunks]),
         fallback=np.concatenate([c.fallback for c in chunks]),
     )

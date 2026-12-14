@@ -7,15 +7,15 @@ import numpy as np
 from .cone_grouping import Assignments
 
 
-def _nearest_orthogonal(matrix: np.ndarray) -> np.ndarray:
+def nearestOrthogonal(matrix: np.ndarray) -> np.ndarray:
     u, _, vh = np.linalg.svd(matrix)
     return u @ vh
 
 
 # Implementation by Oier Lauzirika Zarrabeitia (https://github.com/oierlauzi/factorem)
-def compute_in_plane_alignment_matrix(
-    reference_matrix_3d: np.ndarray,
-    rotation_matrices_3d: np.ndarray,
+def computeInPlaneAlignmentMatrix(
+    referenceMatrix3d: np.ndarray,
+    rotationMatrices3d: np.ndarray,
 ) -> np.ndarray:
     """
     Compute the in-plane transformations aligning orientations to references.
@@ -38,10 +38,10 @@ def compute_in_plane_alignment_matrix(
 
     Parameters
     ----------
-    reference_matrix_3d : np.ndarray
+    referenceMatrix3d : np.ndarray
         Reference orientation matrix or batch of matrices with shape
         ``(..., 3, 3)``.
-    rotation_matrices_3d : np.ndarray
+    rotationMatrices3d : np.ndarray
         Particle orientation matrix or broadcast-compatible batch of matrices
         with shape ``(..., 3, 3)``.
 
@@ -50,24 +50,24 @@ def compute_in_plane_alignment_matrix(
     np.ndarray
         In-plane orthogonal alignment matrices with shape ``(..., 2, 2)``.
     """
-    delta_matrices_3d = reference_matrix_3d @ rotation_matrices_3d.swapaxes(-2, -1)
+    deltaMatrices3d = referenceMatrix3d @ rotationMatrices3d.swapaxes(-2, -1)
 
-    return _nearest_orthogonal(delta_matrices_3d[..., :2, :2])
+    return nearestOrthogonal(deltaMatrices3d[..., :2, :2])
 
 
-def align_to_references(
-    particle_matrices_3d: np.ndarray,
-    particle_shifts_2d: np.ndarray,
-    reference_matrices_3d: np.ndarray,
-    group_indices: np.ndarray,
+def alignToReferences(
+    particleMatrices3d: np.ndarray,
+    particleShifts2d: np.ndarray,
+    referenceMatrices3d: np.ndarray,
+    groupIndices: np.ndarray,
     symmetries: np.ndarray,
-    symmetry_indices: np.ndarray,
+    symmetryIndices: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Compute the in-plane alignment of particles to their assigned references.
 
-    For each particle ``i``, ``group_indices[i]`` identifies the reference
-    orientation to which it was assigned, while ``symmetry_indices[i]``
+    For each particle ``i``, ``groupIndices[i]`` identifies the reference
+    orientation to which it was assigned, while ``symmetryIndices[i]``
     identifies the symmetry operation selected during grouping.
 
     Symmetry operations act on Xmipp orientation matrices by right
@@ -87,60 +87,60 @@ def align_to_references(
 
     Parameters
     ----------
-    particle_matrices_3d : np.ndarray
-        Particle orientation matrices with shape ``(n_particles, 3, 3)``.
-    particle_shifts_2d : np.ndarray
+    particleMatrices3d : np.ndarray
+        Particle orientation matrices with shape ``(nParticles, 3, 3)``.
+    particleShifts2d : np.ndarray
         Shifts encoding the translation part of the alignment matrix, shape
-        ``(n_particles, 2)`` where ``particle_shifts_2d[:, 0]`` corresponds
-        to shifts in X and ``particle_shifts_2d[:, 1]`` corresponds to shifts
+        ``(nParticles, 2)`` where ``particleShifts2d[:, 0]`` corresponds
+        to shifts in X and ``particleShifts2d[:, 1]`` corresponds to shifts
         in Y.
-    reference_matrices_3d : np.ndarray
-        Reference orientation matrices with shape ``(n_references, 3, 3)``.
-    group_indices : np.ndarray
-        Integer array of shape ``(n_particles,)`` containing the selected
+    referenceMatrices3d : np.ndarray
+        Reference orientation matrices with shape ``(nReferences, 3, 3)``.
+    groupIndices : np.ndarray
+        Integer array of shape ``(nParticles,)`` containing the selected
         reference index for each particle.
     symmetries : np.ndarray
-        Symmetry rotation matrices with shape ``(n_symmetries, 3, 3)``.
+        Symmetry rotation matrices with shape ``(nSymmetries, 3, 3)``.
         The identity must be included.
-    symmetry_indices : np.ndarray
-        Integer array of shape ``(n_particles,)`` containing the symmetry
+    symmetryIndices : np.ndarray
+        Integer array of shape ``(nParticles,)`` containing the symmetry
         operation selected for each particle during grouping.
 
     Returns
     -------
     psi : np.ndarray
         Xmipp in-plane alignment angles, in radians, with shape
-        ``(n_particles,)``.
+        ``(nParticles,)``.
     flip : np.ndarray
-        Boolean array of shape ``(n_particles,)`` indicating whether the
+        Boolean array of shape ``(nParticles,)`` indicating whether the
         corresponding in-plane transformation includes a reflection.
-    aligned_shifts : np.ndarray
+    alignedShifts : np.ndarray
         Translation component of the new 2D affine alignment, with shape
-        ``(n_particles, 2)``. If ``Q`` is the new in-plane alignment and
+        ``(nParticles, 2)``. If ``Q`` is the new in-plane alignment and
         ``s`` is the original centering shift, the returned shift is
         ``Q @ s``, so that the final transform is ``Q @ (x + s)``.
     """
     if len(symmetries) > 1:
-        particle_matrices_3d = particle_matrices_3d @ symmetries[symmetry_indices]
+        particleMatrices3d = particleMatrices3d @ symmetries[symmetryIndices]
 
-    alignment_2d = compute_in_plane_alignment_matrix(
-        reference_matrix_3d=reference_matrices_3d[group_indices],
-        rotation_matrices_3d=particle_matrices_3d,
+    alignment2d = computeInPlaneAlignmentMatrix(
+        referenceMatrix3d=referenceMatrices3d[groupIndices],
+        rotationMatrices3d=particleMatrices3d,
     )
 
-    aligned_shifts = (alignment_2d @ particle_shifts_2d[..., None])[..., 0]
-    psi, flip = matrix_to_xmipp_psi_radians_flip(alignment_2d)
+    alignedShifts = (alignment2d @ particleShifts2d[..., None])[..., 0]
+    psi, flip = matrixToXmippPsiRadiansFlip(alignment2d)
 
-    return psi, flip, aligned_shifts
+    return psi, flip, alignedShifts
 
 
-def align_assignments(
-    particle_matrices_3d: np.ndarray,
-    particle_shifts_2d: np.ndarray,
-    reference_matrices_3d: np.ndarray,
+def alignAssignments(
+    particleMatrices3d: np.ndarray,
+    particleShifts2d: np.ndarray,
+    referenceMatrices3d: np.ndarray,
     assignments: Assignments,
     symmetries: np.ndarray,
-    batch_size: int = 1024,
+    batchSize: int = 1024,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Align each assignment from its original particle, in bounded batches.
@@ -149,38 +149,38 @@ def align_assignments(
     assignment order. Repeated particles are aligned independently to each
     selected reference; an existing assignment's alignment is never reused.
     """
-    if batch_size <= 0:
+    if batchSize <= 0:
         raise ValueError("batch_size must be positive")
 
-    n_assignments = len(assignments.particle_indices)
-    psi = np.empty(n_assignments, dtype=float)
-    flip = np.empty(n_assignments, dtype=bool)
-    shifts = np.empty((n_assignments, 2), dtype=float)
+    nAssignments = len(assignments.particleIndices)
+    psi = np.empty(nAssignments, dtype=float)
+    flip = np.empty(nAssignments, dtype=bool)
+    shifts = np.empty((nAssignments, 2), dtype=float)
 
-    for start in range(0, n_assignments, batch_size):
-        end = min(start + batch_size, n_assignments)
-        particles = assignments.particle_indices[start:end]
-        psi[start:end], flip[start:end], shifts[start:end] = align_to_references(
-            particle_matrices_3d=particle_matrices_3d[particles],
-            particle_shifts_2d=particle_shifts_2d[particles],
-            reference_matrices_3d=reference_matrices_3d,
-            group_indices=assignments.group_indices[start:end],
+    for start in range(0, nAssignments, batchSize):
+        end = min(start + batchSize, nAssignments)
+        particles = assignments.particleIndices[start:end]
+        psi[start:end], flip[start:end], shifts[start:end] = alignToReferences(
+            particleMatrices3d=particleMatrices3d[particles],
+            particleShifts2d=particleShifts2d[particles],
+            referenceMatrices3d=referenceMatrices3d,
+            groupIndices=assignments.groupIndices[start:end],
             symmetries=symmetries,
-            symmetry_indices=assignments.symmetry_indices[start:end],
+            symmetryIndices=assignments.symmetryIndices[start:end],
         )
 
     return psi, flip, shifts
 
 
-def matrix_to_xmipp_psi_radians_flip(
-    matrix_batch: np.ndarray,
+def matrixToXmippPsiRadiansFlip(
+    matrixBatch: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     Convert a batch of 2D orthogonal matrices to XMIPP parameters.
 
     Parameters
     ----------
-    matrix_batch : np.ndarray
+    matrixBatch : np.ndarray
         Batch of 2D orthogonal transformation matrices with shape (..., 2, 2).
 
     Returns
@@ -190,11 +190,11 @@ def matrix_to_xmipp_psi_radians_flip(
     flip : np.ndarray
         Boolean array indicating whether a reflection/flip was applied with shape (...).
     """
-    flip = np.linalg.det(matrix_batch) < 0.0
+    flip = np.linalg.det(matrixBatch) < 0.0
     sign = np.where(flip, -1.0, 1.0)
 
-    cosines = sign * matrix_batch[..., 0, 0]
-    sines = sign * matrix_batch[..., 0, 1]
+    cosines = sign * matrixBatch[..., 0, 0]
+    sines = sign * matrixBatch[..., 0, 1]
 
     psi = np.arctan2(sines, cosines)
 
