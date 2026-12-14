@@ -297,7 +297,7 @@ class BnBgpu(Split):
  
         # ---- calendario original: 18 iteraciones (0-17) ----
         # etapas: 0-3, 4-6, 7-9, 10-12, 13-17 (las mismas que en determine_ROTandSHIFT)
-        iterSplit = 9                   # primera iteración SIN splits (originalmente 7)
+        iterSplit = 7 #9                   # primera iteración SIN splits (originalmente 7)
         st = [0, 4, 7, 10, 13]          # inicio de cada etapa
         split_every = 1         # 1 = dividir en cada iteración; 2 = una sí y otra no (entre medias se refina)
  
@@ -550,7 +550,8 @@ class BnBgpu(Split):
             
          #MASK    
         # if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
-        if (1 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
+        # if (1 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
+        if (1 < iter < st[3] and iter % 2 == 0):
         #
         #     clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
         #                                             intensity_percentile=80, smooth_sigma=1.0)
