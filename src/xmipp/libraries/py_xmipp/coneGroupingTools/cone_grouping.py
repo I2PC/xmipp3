@@ -109,6 +109,23 @@ def minimumCoveringCosine(
     return worstNearestCosine
 
 
+def _validateThresholdOptions(
+    mode: str, angularRadius: float | None, unassignedPolicy: str, considerMirrors: bool
+) -> None:
+    if mode == "threshold":
+        maxRadius = np.pi / 2 if considerMirrors else np.pi
+        if (
+            angularRadius is None
+            or not np.isfinite(angularRadius)
+            or not 0 <= angularRadius <= maxRadius
+        ):
+            raise ValueError(
+                f"angular_radius must be finite and between 0 and {maxRadius} radians"
+            )
+    elif angularRadius is not None or unassignedPolicy != "error":
+        raise ValueError("Radius and fallback options require threshold mode")
+
+
 def groupProjectionDirections(
     directions: np.ndarray,
     references: np.ndarray,
@@ -173,18 +190,7 @@ def groupProjectionDirections(
         raise ValueError("At least one particle is required")
     if unassignedPolicy not in ("error", "nearest"):
         raise ValueError("unassigned_policy must be 'error' or 'nearest'")
-    if mode == "threshold":
-        maxRadius = np.pi / 2 if considerMirrors else np.pi
-        if (
-            angularRadius is None
-            or not np.isfinite(angularRadius)
-            or not 0 <= angularRadius <= maxRadius
-        ):
-            raise ValueError(
-                f"angular_radius must be finite and between 0 and {maxRadius} radians"
-            )
-    elif angularRadius is not None or unassignedPolicy != "error":
-        raise ValueError("Radius and fallback options require threshold mode")
+    _validateThresholdOptions(mode, angularRadius, unassignedPolicy, considerMirrors)
 
     referencesSym = symmetryAdjustedDirections(references, symmetries)
     if mode == "nearest":

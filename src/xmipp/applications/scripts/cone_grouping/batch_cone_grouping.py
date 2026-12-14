@@ -291,9 +291,9 @@ def buildArgumentParser() -> argparse.ArgumentParser:
     return parser
 
 
-def main():
-    parser = buildArgumentParser()
-    args = parser.parse_args()
+def _validateGroupingArguments(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
     if args.n_groups <= 0:
         parser.error("--n-groups must be positive")
     if args.grouping_batch_size <= 0:
@@ -310,18 +310,26 @@ def main():
             "--angular-radius-deg and --unassigned-policy nearest require threshold mode"
         )
 
-    if (
-        args.out_reference_md is not None
-        and args.out_star.resolve() == args.out_reference_md.resolve()
-    ):
+
+def _validateOutputPaths(
+    parser: argparse.ArgumentParser, outStar: Path, outReferenceMd: Path | None
+) -> None:
+    if outReferenceMd is not None and outStar.resolve() == outReferenceMd.resolve():
         parser.error("--out-star and --out-reference-md must use different paths")
-    for path in (args.out_star, args.out_reference_md):
+    for path in (outStar, outReferenceMd):
         if path is None:
             continue
         if path.exists():
             parser.error(f"Output path already exists: {path}")
         if not path.parent.is_dir():
             parser.error(f"Output directory does not exist: {path.parent}")
+
+
+def main():
+    parser = buildArgumentParser()
+    args = parser.parse_args()
+    _validateGroupingArguments(parser, args)
+    _validateOutputPaths(parser, args.out_star, args.out_reference_md)
 
     try:
         symmetries = generateSymmetries(sym=args.symmetry_group)
