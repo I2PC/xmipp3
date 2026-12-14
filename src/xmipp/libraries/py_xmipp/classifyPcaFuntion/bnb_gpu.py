@@ -549,8 +549,8 @@ class BnBgpu(Split):
             clk = self.averages_createClasses(mmap, iter, newCL)
             
          #MASK    
-        if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
-        # if (5 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
+        # if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
+        if (1 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
         #
         #     clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
         #                                             intensity_percentile=80, smooth_sigma=1.0)
@@ -569,7 +569,7 @@ class BnBgpu(Split):
             self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
         
             clk = clk * mask_class
-            # clk = torch.relu(clk)
+            clk = torch.relu(clk)
             file_mask = "maskkk_%s.mrcs"%(iter+1)
             self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
             del mask_class
