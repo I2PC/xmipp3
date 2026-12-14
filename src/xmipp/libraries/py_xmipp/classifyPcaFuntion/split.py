@@ -474,7 +474,7 @@ class Split:
         return labels
     
     @torch.no_grad()
-    def split_half_reliability(self, S1, S2, n1, n2, radius_frac=0.85):
+    def split_half_reliability(self, S1, S2, n1, n2, radius_frac=0.5):
         """
         Fiabilidad de cada average: correlación (Pearson, dentro del disco) entre los averages de dos mitades
         aleatorias de sus partículas, corregida con Spearman-Brown para el average completo.
