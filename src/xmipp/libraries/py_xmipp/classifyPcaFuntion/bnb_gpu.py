@@ -549,14 +549,14 @@ class BnBgpu(Split):
             clk = self.averages_createClasses(mmap, iter, newCL)
             
          #MASK    
-        # if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
+        if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
         # if (5 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
         #
         #     clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
         #                                             intensity_percentile=80, smooth_sigma=1.0)
-        #
-        #     mask_class, _ = self.coherence_masks(newCL)
-        #
+        
+            mask_class, _ = self.coherence_masks(newCL)
+        
         # #     N, H, W = clk.shape
         # #     res = torch.full((N,), float(20), device=clk.device)
         # #     low_pass = self.gaussian_lowpass_filter_2D_adaptive(clk, res, sampling)
@@ -565,14 +565,14 @@ class BnBgpu(Split):
         # #     mask_class = self.class_mask(clk, sampling)
         #
         #
-        #     file_avg = "avg_%s.mrcs"%(iter+1)
-        #     self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
-        #
-        #     clk = clk * mask_class
-        #     clk = torch.relu(clk)
-        #     file_mask = "maskkk_%s.mrcs"%(iter+1)
-        #     self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
-        #     del mask_class
+            file_avg = "avg_%s.mrcs"%(iter+1)
+            self.save_images(clk.cpu().detach().numpy(), sampling, file_avg)
+        
+            clk = clk * mask_class
+            # clk = torch.relu(clk)
+            file_mask = "maskkk_%s.mrcs"%(iter+1)
+            self.save_images(mask_class.cpu().detach().numpy(), sampling, file_mask)
+            del mask_class
             
  
         if iter > 1:
@@ -1255,8 +1255,8 @@ class BnBgpu(Split):
         (den pequeño frente a su percentil 99.5) el peso es 0, porque ahí el cociente es solo ruido.
         Devuelve (peso, coherencia c).
         """
-        num = self._gblur(num.unsqueeze(0), sw)[0]
-        den = self._gblur(den.unsqueeze(0), sw)[0]
+        num = _gblur(num.unsqueeze(0), sw)[0]
+        den = _gblur(den.unsqueeze(0), sw)[0]
         c = num / (den + 1e-12)
         gate = den > gate_frac * torch.quantile(den.flatten(), 0.995)
         w = ((c - c_lo) / (c_hi - c_lo)).clamp(0.0, 1.0) * gate
@@ -1264,27 +1264,28 @@ class BnBgpu(Split):
      
      
     @torch.no_grad()
-    def coherence_masks(self, stacks, d=None, sw=None, min_n=50, **kw):
+    def coherence_masks(self, stacks, d=4, sw=1.5, min_n=50, **kw):
         """
         stacks: lista de K tensores (n_k,H,W): las partículas alineadas de cada clase (los newCL).
         Devuelve (pesos (K,H,W), coherencia (K,H,W)). Las clases con menos de min_n partículas (o vacías) devuelven peso 1.
-        d y sw se escalan con el tamaño de caja: d ≈ 6 % y sw ≈ 2.3 % de H (valores probados en simulación con H=64:
-        d=4, sw=1.5). Si el ruido de tus partículas está muy correlacionado, sube d.
+        d y sw están en PÍXELES, no en fracción de la caja: los límites de d son la correlación del ruido (en píxeles) y
+        la anchura de las estructuras finas (en píxeles). En simulación, d=4 y sw=1.5 fueron óptimos o empatados para
+        paredes de 4 y 8 px y ruido correlacionado 1 y 2 px; con d=8 la máscara empeora y deja pasar al vecino.
+        Sube d solo si tus estructuras finas son mucho más gruesas que ~10 px o el ruido está muy correlacionado.
         """
         ref = next(s for s in stacks if s.shape[0] > 0)
         H, W = ref.shape[-2:]
-        d = int(d if d is not None else max(3, round(0.0625 * H)))
-        sw = float(sw if sw is not None else max(1.0, 0.023 * H))
+        d, sw = int(d), float(sw)
         K = len(stacks)
         wts = torch.ones((K, H, W), device=ref.device)
         coh = torch.ones((K, H, W), device=ref.device)
         for k, s in enumerate(stacks):
             if s.shape[0] < min_n:
                 continue
-            num, den = self.coherence_parts(s, d)
-            wts[k], coh[k] = self.coherence_weight(num, den, sw, **kw)
+            num, den = coherence_parts(s, d)
+            wts[k], coh[k] = coherence_weight(num, den, sw, **kw)
         return wts, coh
-    
+        
     
     def contrast_dominant_mask(self, imgs,
                             window=3,
