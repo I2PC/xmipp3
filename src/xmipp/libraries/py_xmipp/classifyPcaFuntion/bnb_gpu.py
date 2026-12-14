@@ -550,7 +550,7 @@ class BnBgpu(Split):
         clk, self.S1, self.S2, self.n1, self.n2 = self.averages_createClasses(
                 mmap, iter, newCL, return_halves=True)
         
-        rel = self._half_reliability(self.S1, self.S2, self.n1, self.n2)
+        rel = self.split_half_reliability(self.S1, self.S2, self.n1, self.n2)
         print(rel)
             
          #MASK    
