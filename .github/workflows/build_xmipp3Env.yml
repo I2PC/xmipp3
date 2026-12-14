@@ -41,14 +41,8 @@ jobs:
 
     - name: Install xmipp3-installer
       run: |
-        git clone https://github.com/I2PC/xmipp3-installer.git
-        conda run -n xmipp3 pip install -e ./xmipp3-installer
-
-# Disabled until xmipp3-installer 2.2.0 is released
-#    - name: Install xmipp3-installer
-#      run: |
-#        conda run -n xmipp3 pip install --only-binary :all: \
-#          "xmipp3-installer>=2.2.0,<3"
+        conda run -n xmipp3 pip install --only-binary :all: \
+          "xmipp3-installer>=2.2.0,<3"
 
     - name: Clone Xmipp bundle and install sources
       working-directory: ${{ github.workspace }}/../
@@ -59,7 +53,7 @@ jobs:
           https://github.com/I2PC/xmipp3.git xmipp-TestEnv
         cd xmipp-TestEnv
         
-         conda run --no-capture-output -n xmipp3 ./xmipp || {
+         conda run --no-capture-output -n xmipp3 ./xmipp --keep-output || {
           echo "========== compilation.log =========="
           find . -name compilation.log -exec cat {} \;
           exit 1
