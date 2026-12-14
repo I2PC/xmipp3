@@ -111,7 +111,7 @@ def smoothRedescendingWeightsModulus(
     absResiduals = torch.abs((images - reference) / std)
     varianceScale = delta**2
 
-    # w(r) = exp(- r^2 / delta**2 )
+    # The weight for a residual r is w(r) = exp(- r^2 / delta**2 )
     squareResiduals = absResiduals.square_()
     return squareResiduals.neg_().div_(varianceScale).exp_()
 

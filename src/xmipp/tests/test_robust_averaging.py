@@ -333,7 +333,6 @@ class RobustAveragingScriptTest(unittest.TestCase):
             robustWeightsNp=np.array([0.90, 0.20]),
             gmmWeightsNp=np.array([0.25, 0.75]),
             rowIndex=pd.Index([3, 1]),
-            groupByColumn="ref",
             groupByValue=2,
         )
         writeWeightsToDataframe(
@@ -341,7 +340,6 @@ class RobustAveragingScriptTest(unittest.TestCase):
             robustWeightsNp=np.array([0.95, 0.35]),
             gmmWeightsNp=np.array([0.20, 0.85]),
             rowIndex=pd.Index([2, 0]),
-            groupByColumn="ref",
             groupByValue=9,
         )
         expected = pd.DataFrame(

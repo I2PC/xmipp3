@@ -822,7 +822,6 @@ def writeWeightsToDataframe(
     robustWeightsNp: np.ndarray,
     gmmWeightsNp: np.ndarray | None,
     rowIndex: pd.Index,
-    groupByColumn: str,
     groupByValue: int,
     epsStd: float = 1.0e-6,
 ) -> None:
@@ -939,7 +938,6 @@ def main() -> None:
 
         if outMd is not None:
             writeWeightsToDataframe(
-                groupByColumn=groupByColumn,
                 groupByValue=classValue,
                 writeMetadata=outMd,
                 rowIndex=classData.index[valid],
