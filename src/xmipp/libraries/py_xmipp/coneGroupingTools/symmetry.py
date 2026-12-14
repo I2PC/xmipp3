@@ -116,7 +116,7 @@ def parseSymmetryGroupString(sym: str | None) -> tuple[str, int | None]:
     if symbol in _POLYHEDRAL_GENERATORS:
         return symbol, None
 
-    match = re.fullmatch(r"([CD])([0-9]+)", symbol)
+    match = re.fullmatch(r"([CD])(\d+)", symbol, flags=re.ASCII)
     if match and (order := int(match[2])) > 0:
         return match[1], order
 

@@ -136,9 +136,7 @@ def deduplicateWithSymmetry(
 
             candidates = directions[start:end]
 
-            # referenceSym: (m, 3)
-            # candidates:    (batch, 3)
-            # cosines:       (m, batch)
+            # The cosine matrix has one row per symmetry and one column per candidate.
             cosines = referenceSym @ candidates.T
 
             if considerMirrors:
