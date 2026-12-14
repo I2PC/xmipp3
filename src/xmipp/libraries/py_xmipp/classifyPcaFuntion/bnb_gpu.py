@@ -375,8 +375,8 @@ class BnBgpu(Split):
             sigma_i = sigma
  
             if mask:
-                # sigma_gauss = (0.75 * sigma_i) if (iter < st[3] and iter % 2 == 1) else sigma_i
-                sigma_gauss = (0.5 * sigma_i) if (iter < st[4] and iter % 2 == 1) else 1.25 * sigma_i
+                sigma_gauss = (0.75 * sigma_i) if (iter < st[3] and iter % 2 == 1) else sigma_i
+                # sigma_gauss = (0.5 * sigma_i) if (iter < st[4] and iter % 2 == 1) else 1.25 * sigma_i
                 transforIm = transforIm * self.create_gaussian_mask(transforIm, sigma_gauss)
             else:
                 transforIm = transforIm * self.create_circular_mask(transforIm)
@@ -1259,7 +1259,7 @@ class BnBgpu(Split):
      
      
     @torch.no_grad()
-    def coherence_weight(self, num, den, sw, c_lo=0.5, c_hi=0.85, gate_frac=0.03):
+    def coherence_weight(self, num, den, sw, c_lo=0.6, c_hi=0.9, gate_frac=0.03):
         """
         Peso en [0,1] por píxel: 0 si la estructura está en <= c_lo de las partículas, 1 si en >= c_hi. Donde no hay señal
         (den pequeño frente a su percentil 99.5) el peso es 0, porque ahí el cociente es solo ruido.
@@ -2501,8 +2501,8 @@ class BnBgpu(Split):
                 expBatchSize = 15000 
                 expBatchSize2 = 20000
                 # expBatchSize2 = 30000
-                # numFirstBatch = 5
-                numFirstBatch = 4
+                numFirstBatch = 5
+                # numFirstBatch = 4
                 initClBatch = 50000
             elif dim <= 256:
                 expBatchSize = 5000 
