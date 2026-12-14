@@ -1255,8 +1255,8 @@ class BnBgpu(Split):
         (den pequeño frente a su percentil 99.5) el peso es 0, porque ahí el cociente es solo ruido.
         Devuelve (peso, coherencia c).
         """
-        num = _gblur(num.unsqueeze(0), sw)[0]
-        den = _gblur(den.unsqueeze(0), sw)[0]
+        num = self._gblur(num.unsqueeze(0), sw)[0]
+        den = self._gblur(den.unsqueeze(0), sw)[0]
         c = num / (den + 1e-12)
         gate = den > gate_frac * torch.quantile(den.flatten(), 0.995)
         w = ((c - c_lo) / (c_hi - c_lo)).clamp(0.0, 1.0) * gate
@@ -1282,8 +1282,8 @@ class BnBgpu(Split):
         for k, s in enumerate(stacks):
             if s.shape[0] < min_n:
                 continue
-            num, den = coherence_parts(s, d)
-            wts[k], coh[k] = coherence_weight(num, den, sw, **kw)
+            num, den = self.coherence_parts(s, d)
+            wts[k], coh[k] = self.coherence_weight(num, den, sw, **kw)
         return wts, coh
         
     
