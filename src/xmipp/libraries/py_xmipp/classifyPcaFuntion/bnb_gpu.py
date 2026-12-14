@@ -557,7 +557,7 @@ class BnBgpu(Split):
         # if (1 < iter < st[2] and iter % 2 == 0) or iter in (st[3], st[4]): 
         # if (1 < iter < st[2] and iter % 2 == 0) or iter == st[3]:
         # if (1 < iter < st[3] and iter % 2 == 0):
-        if (2 < iter < st[3]+1 and iter % 2 != 0):
+        if (2 < iter < st[3] and iter % 2 != 0):
         #
         #     clk = clk * self.contrast_dominant_mask(clk, window=3, contrast_percentile=80,
         #                                             intensity_percentile=80, smooth_sigma=1.0)
@@ -594,7 +594,7 @@ class BnBgpu(Split):
             clk = self.highpass_cosine_sharpen(clk, res_classes, sampling, factorR=boost)
         
  
-        if iter < max(iterSplit + 1, st[3]):  # eliminar vacías y ordenar por tamaño (también durante la ventana de basura)
+        if iter < max(iterSplit + 3, st[3]):  # eliminar vacías y ordenar por tamaño (también durante la ventana de basura)
  
             lengths = torch.tensor([len(cls) for cls in newCL], device=clk.device)
             valid_mask = lengths > 0
