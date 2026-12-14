@@ -24,11 +24,11 @@ class EstimatorResult:
         Has trailing singleton dimensions matching ``estimate.ndim`` to allow
         broadcasting. Contains the weight assigned to each image during estimation,
         or an aggregated global score when local per-pixel weights are used.
-    gmm_distances : torch.Tensor, optional
+    gmmDistances : torch.Tensor, optional
         Unprocessed distances from the last GMM iteration. Set to None for non-GMM estimators.
         Default is None.
     """
 
     estimate: torch.Tensor
     weights: torch.Tensor
-    gmm_distances: torch.Tensor | None = None
+    gmmDistances: torch.Tensor | None = None

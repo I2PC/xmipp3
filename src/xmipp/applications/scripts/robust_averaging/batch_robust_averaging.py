@@ -6,7 +6,7 @@ import warnings
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, TypeAlias, get_args
+from typing import Any, Literal, TypeAlias, cast, get_args
 
 import mrcfile
 import numpy as np
@@ -17,7 +17,7 @@ from xmippPyModules.robustAveragingTools.admm_estimator import ADMMEstimator
 from xmippPyModules.robustAveragingTools.data import (
     MDL_ITEM_ID_COLUMN,
     MDL_REF_COLUMN,
-    read_images,
+    readImages,
 )
 from xmippPyModules.robustAveragingTools.fourier_irls_estimator import (
     JointIRLSFourier,
@@ -30,17 +30,17 @@ from xmippPyModules.robustAveragingTools.irls_estimator import IRLSMEstimator
 
 # Utilities: masks, weighted averages
 from xmippPyModules.robustAveragingTools.masks import (
-    create_circular_mask,
-    create_lowpass_rfft_mask,
+    createCircularMask,
+    createLowpassRfftMask,
 )
-from xmippPyModules.robustAveragingTools.utils import weighted_average
+from xmippPyModules.robustAveragingTools.utils import weightedAverage
 
 # Import weight and distance functions
 from xmippPyModules.robustAveragingTools.weights import (
-    calculate_beta_auto,
-    smooth_redescending_weights_modulus,
-    smooth_redescending_weights_norm,
-    tagare_weight_precomputed,
+    calculateBetaAuto,
+    smoothRedescendingWeightsModulus,
+    smoothRedescendingWeightsNorm,
+    tagareWeightPrecomputed,
 )
 
 Estimator: TypeAlias = (
@@ -72,41 +72,41 @@ MAX_ABS_PIXEL = 1e6
 DEFAULT_OUTLIER_PROPORTION_FOR_AVERAGES = 0.1
 
 AVERAGE_STACK_OUTPUTS = (
-    ("out_corrected_avgs", "unmasked_corrected_average"),
-    ("out_original_avgs", "unmasked_original_average"),
-    ("out_low_weight_avgs", "unmasked_low_weight_average"),
-    ("out_high_weight_avgs", "unmasked_high_weight_average"),
+    ("outCorrectedAvgs", "unmaskedCorrectedAverage"),
+    ("outOriginalAvgs", "unmaskedOriginalAverage"),
+    ("outLowWeightAvgs", "unmaskedLowWeightAverage"),
+    ("outHighWeightAvgs", "unmaskedHighWeightAverage"),
 )
 
 
 @dataclass
 class IOConfig:
-    input_xmd: Path
-    out_star: Path | None = None
-    out_corrected_avgs: Path | None = None
-    out_original_avgs: Path | None = None
-    out_low_weight_avgs: Path | None = None
-    out_high_weight_avgs: Path | None = None
-    outlier_proportion_for_avgs: float = DEFAULT_OUTLIER_PROPORTION_FOR_AVERAGES
-    group_by_column: str = MDL_REF_COLUMN
+    inputXmd: Path
+    outStar: Path | None = None
+    outCorrectedAvgs: Path | None = None
+    outOriginalAvgs: Path | None = None
+    outLowWeightAvgs: Path | None = None
+    outHighWeightAvgs: Path | None = None
+    outlierProportionForAvgs: float = DEFAULT_OUTLIER_PROPORTION_FOR_AVERAGES
+    groupByColumn: str = MDL_REF_COLUMN
     overwrite: bool = False
 
 
 @dataclass
 class GMMConfig:
-    external_max_iter: int
-    internal_max_iter: int
-    initial_bad_weight: float
-    initial_bad_quantile: float
-    check_degenerate: bool
-    min_component_separation: float
-    min_good_component_weight: float
+    externalMaxIter: int
+    internalMaxIter: int
+    initialBadWeight: float
+    initialBadQuantile: float
+    checkDegenerate: bool
+    minComponentSeparation: float
+    minGoodComponentWeight: float
 
 
 @dataclass
 class EstimatorConfig:
-    estimator_type: EstimatorType
-    max_iter: int
+    estimatorType: EstimatorType
+    maxIter: int
     tolerance: float
     params: dict[str, Any] = field(default_factory=dict)
 
@@ -121,30 +121,30 @@ class PipelineConfig:
 
 @dataclass(frozen=True)
 class FourierOptions:
-    weight_approach: WeightApproach
+    weightApproach: WeightApproach
     delta: float
-    lowpass_mask_cutoff: float | None
+    lowpassMaskCutoff: float | None
 
 
-def _resolve_fourier_options(
+def resolveFourierOptions(
     *,
-    weight_approach: WeightApproach,
+    weightApproach: WeightApproach,
     delta: float | None,
-    lowpass_mask: bool,
-    lowpass_mask_cutoff: float | None,
+    lowpassMask: bool,
+    lowpassMaskCutoff: float | None,
 ) -> FourierOptions:
     if delta is None:
-        delta = DEFAULT_SMOOTH_DELTA[weight_approach]
+        delta = DEFAULT_SMOOTH_DELTA[weightApproach]
 
-    if not lowpass_mask:
-        lowpass_mask_cutoff = None
-    elif lowpass_mask_cutoff is None:
-        lowpass_mask_cutoff = DEFAULT_LOWPASS_MASK_CUTOFF
+    if not lowpassMask:
+        lowpassMaskCutoff = None
+    elif lowpassMaskCutoff is None:
+        lowpassMaskCutoff = DEFAULT_LOWPASS_MASK_CUTOFF
 
     return FourierOptions(
-        weight_approach=weight_approach,
+        weightApproach=weightApproach,
         delta=delta,
-        lowpass_mask_cutoff=lowpass_mask_cutoff,
+        lowpassMaskCutoff=lowpassMaskCutoff,
     )
 
 
@@ -156,33 +156,33 @@ class ClassProcessingResults:
 
     Attributes
     ----------
-    unmasked_corrected_average : np.ndarray
+    unmaskedCorrectedAverage : np.ndarray
         The robust weighted average produced by the estimator.
-    unmasked_original_average : np.ndarray
+    unmaskedOriginalAverage : np.ndarray
         The conventional unweighted class average.
-    robust_weights : np.ndarray
+    robustWeights : np.ndarray
         Array of shape ``(n,)`` containing the weight (or aggregated per-image score)
         each image received in the robust estimation.
         For GMM estimators, this will contain the pre-GMM weights.
-    gmm_weights : np.ndarray, optional
+    gmmWeights : np.ndarray, optional
         Array of shape ``(n,)`` containing the weight each image received after
         GMM reweighting. Set to None for non-GMM estimators. Default is None.
-    unmasked_low_weight_average, unmkased_high_weight_average : np.ndarray, optional
+    unmaskedLowWeightAverage, unmaskedHighWeightAverage : np.ndarray, optional
         The (unweighted) averages of the 10 percent of images with lowest
         and highest weights, respectively.
         These can be None if said subsets are not well-defined (e.g., because the
         estimator produced constant weights), or if they have not been requested.
     """
 
-    unmasked_corrected_average: np.ndarray
-    unmasked_original_average: np.ndarray
-    robust_weights: np.ndarray
-    gmm_weights: np.ndarray | None = None
-    unmasked_low_weight_average: np.ndarray | None = None
-    unmasked_high_weight_average: np.ndarray | None = None
+    unmaskedCorrectedAverage: np.ndarray
+    unmaskedOriginalAverage: np.ndarray
+    robustWeights: np.ndarray
+    gmmWeights: np.ndarray | None = None
+    unmaskedLowWeightAverage: np.ndarray | None = None
+    unmaskedHighWeightAverage: np.ndarray | None = None
 
 
-def build_argument_parser() -> argparse.ArgumentParser:
+def buildArgumentParser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Robust averaging for 2D classes",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
@@ -197,9 +197,11 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
 
     # Input/Output parameters
-    io_group = parser.add_argument_group("Input/Output parameters")
-    io_group.add_argument(
+    ioGroup = parser.add_argument_group("Input/Output parameters")
+    ioGroup.add_argument(
         "--input-xmd",
+        dest="inputXmd",
+        metavar="INPUT_XMD",
         required=True,
         type=Path,
         help=(
@@ -207,44 +209,58 @@ def build_argument_parser() -> argparse.ArgumentParser:
             "classification info."
         ),
     )
-    io_group.add_argument(
+    ioGroup.add_argument(
         "--out-star",
+        dest="outStar",
+        metavar="OUT_STAR",
         type=Path,
         help="Path to the output .star file",
     )
-    io_group.add_argument(
+    ioGroup.add_argument(
         "--out-corrected-avgs",
+        dest="outCorrectedAvgs",
+        metavar="OUT_CORRECTED_AVGS",
         type=Path,
         help="Path to output .mrcs file for corrected class averages",
     )
-    io_group.add_argument(
+    ioGroup.add_argument(
         "--out-original-avgs",
+        dest="outOriginalAvgs",
+        metavar="OUT_ORIGINAL_AVGS",
         type=Path,
         help="Path to output .mrcs file for original class averages",
     )
-    io_group.add_argument(
+    ioGroup.add_argument(
         "--out-low-weight-avgs",
+        dest="outLowWeightAvgs",
+        metavar="OUT_LOW_WEIGHT_AVGS",
         type=Path,
         help="Path to output .mrcs file for the average of the images with lowest weights in each class",
     )
-    io_group.add_argument(
+    ioGroup.add_argument(
         "--out-high-weight-avgs",
+        dest="outHighWeightAvgs",
+        metavar="OUT_HIGH_WEIGHT_AVGS",
         type=Path,
         help="Path to output .mrcs file for the average of the images with highest weights in each class",
     )
-    io_group.add_argument(
+    ioGroup.add_argument(
         "--outlier-proportion-for-avgs",
+        dest="outlierProportionForAvgs",
+        metavar="OUTLIER_PROPORTION_FOR_AVGS",
         type=float,
         default=DEFAULT_OUTLIER_PROPORTION_FOR_AVERAGES,
         help="Proportion of images to use to calculate averages of images with lowest or highest weights",
     )
-    io_group.add_argument(
+    ioGroup.add_argument(
         "--group-by-column",
+        dest="groupByColumn",
+        metavar="GROUP_BY_COLUMN",
         type=str,
         default=MDL_REF_COLUMN,
         help=f"Column by which images are grouped (default: '{MDL_REF_COLUMN}')",
     )
-    io_group.add_argument(
+    ioGroup.add_argument(
         "--overwrite",
         action=argparse.BooleanOptionalAction,
         help="Overwrite image stacks and star files if they already exist on the requested paths.",
@@ -252,9 +268,11 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
 
     # Shared estimator hyperparameters
-    estimator_group = parser.add_argument_group("Shared estimator options")
-    estimator_group.add_argument(
+    estimatorGroup = parser.add_argument_group("Shared estimator options")
+    estimatorGroup.add_argument(
         "--estimator-tolerance",
+        dest="estimatorTolerance",
+        metavar="ESTIMATOR_TOLERANCE",
         type=float,
         default=1.0e-4,
         help=(
@@ -263,8 +281,10 @@ def build_argument_parser() -> argparse.ArgumentParser:
             "threshold (or when they reach the specified maximum number of iterations)."
         ),
     )
-    estimator_group.add_argument(
+    estimatorGroup.add_argument(
         "--estimator-max-iter",
+        dest="estimatorMaxIter",
+        metavar="ESTIMATOR_MAX_ITER",
         type=int,
         help=(
             "Maximum number of iterations for the estimator. For GMM estimators, "
@@ -273,17 +293,25 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
 
     # GMM options
-    gmm_group = parser.add_argument_group("GMM reweighting options")
-    gmm_group.add_argument(
+    gmmGroup = parser.add_argument_group("GMM reweighting options")
+    gmmGroup.add_argument(
         "--gmm",
         action=argparse.BooleanOptionalAction,
         default=False,
         help="Apply GMM reweighting after the main estimator",
     )
 
-    gmm_group.add_argument("--gmm-external-max-iter", type=int, default=15)
-    gmm_group.add_argument(
+    gmmGroup.add_argument(
+        "--gmm-external-max-iter",
+        dest="gmmExternalMaxIter",
+        metavar="GMM_EXTERNAL_MAX_ITER",
+        type=int,
+        default=15,
+    )
+    gmmGroup.add_argument(
         "--gmm-internal-max-iter",
+        dest="gmmInternalMaxIter",
+        metavar="GMM_INTERNAL_MAX_ITER",
         type=int,
         default=25,
         help=(
@@ -291,13 +319,17 @@ def build_argument_parser() -> argparse.ArgumentParser:
             "external iteration."
         ),
     )
-    gmm_group.add_argument(
+    gmmGroup.add_argument(
         "--gmm-initial-bad-weight",
+        dest="gmmInitialBadWeight",
+        metavar="GMM_INITIAL_BAD_WEIGHT",
         type=float,
         help="Initial weight for the GMM component with a lower mean.",
     )
-    gmm_group.add_argument(
+    gmmGroup.add_argument(
         "--gmm-initial-bad-quantile",
+        dest="gmmInitialBadQuantile",
+        metavar="GMM_INITIAL_BAD_QUANTILE",
         type=float,
         help=(
             "Quantile (between 0 and 0.5) used to initialize the mean of the GMM "
@@ -305,8 +337,9 @@ def build_argument_parser() -> argparse.ArgumentParser:
             "so the estimator will internally flip it to a value between 0.5 and 1."
         ),
     )
-    gmm_group.add_argument(
+    gmmGroup.add_argument(
         "--gmm-check-degenerate",
+        dest="gmmCheckDegenerate",
         action=argparse.BooleanOptionalAction,
         default=True,
         help=(
@@ -314,14 +347,18 @@ def build_argument_parser() -> argparse.ArgumentParser:
             "outer iteration limit is reached."
         ),
     )
-    gmm_group.add_argument(
+    gmmGroup.add_argument(
         "--gmm-min-component-sep",
+        dest="gmmMinComponentSep",
+        metavar="GMM_MIN_COMPONENT_SEP",
         type=float,
         default=0.5,
         help="Minimum relative separation between the two GMM components.",
     )
-    gmm_group.add_argument(
+    gmmGroup.add_argument(
         "--gmm-min-good-weight",
+        dest="gmmMinGoodWeight",
+        metavar="GMM_MIN_GOOD_WEIGHT",
         type=float,
         default=0.4,
         help="Minimum weight for the good (lower distance) component of the GMM model.",
@@ -329,7 +366,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
 
     # Subparsers for algorithm-specific hyperparameters
     subparsers = parser.add_subparsers(
-        dest="estimator_type",
+        dest="estimatorType",
         required=True,
         help=f"Choice of estimation procedure. Options are {ESTIMATOR_TYPES}.",
     )
@@ -338,35 +375,55 @@ def build_argument_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("irls", help="Standard IRLS procedure")
 
     # ADMM options
-    admm_parser = subparsers.add_parser("admm", help="ADMM optimization procedure")
-    admm_parser.add_argument("--initial-mu", type=float, default=1.0)
-    admm_parser.add_argument("--fourier-multiplier", type=float, default=1.0)
-    admm_parser.add_argument(
+    admmParser = subparsers.add_parser("admm", help="ADMM optimization procedure")
+    admmParser.add_argument(
+        "--initial-mu",
+        dest="initialMu",
+        metavar="INITIAL_MU",
+        type=float,
+        default=1.0,
+    )
+    admmParser.add_argument(
+        "--fourier-multiplier",
+        dest="fourierMultiplier",
+        metavar="FOURIER_MULTIPLIER",
+        type=float,
+        default=1.0,
+    )
+    admmParser.add_argument(
         "--internal-max-iter",
+        dest="internalMaxIter",
+        metavar="INTERNAL_MAX_ITER",
         type=int,
         default=15,
         help="Maximum number of iterations for the real-space and Fourier-space sub-estimators",
     )
-    admm_parser.add_argument(
+    admmParser.add_argument(
         "--fourier-delta",
+        dest="fourierDelta",
+        metavar="FOURIER_DELTA",
         type=float,
         help="Delta scale parameter for the Fourier estimator",
     )
-    admm_parser.add_argument(
+    admmParser.add_argument(
         "--fourier-weight-approach",
+        dest="fourierWeightApproach",
         type=str,
         choices=get_args(WeightApproach),
         default="per-coefficient",
         help="Weight approach for the Fourier estimator",
     )
-    admm_parser.add_argument(
+    admmParser.add_argument(
         "--fourier-lowpass-mask",
+        dest="fourierLowpassMask",
         action=argparse.BooleanOptionalAction,
         default=False,
         help="Use a lowpass mask in the Fourier estimator",
     )
-    admm_parser.add_argument(
+    admmParser.add_argument(
         "--fourier-lowpass-mask-cutoff",
+        dest="fourierLowpassMaskCutoff",
+        metavar="FOURIER_LOWPASS_MASK_CUTOFF",
         type=float,
         help=(
             "Normalized lowpass mask cutoff frequency. Only used if "
@@ -376,10 +433,10 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
 
     # Fourier IRLS options
-    fourier_irls_parser = subparsers.add_parser(
+    fourierIrlsParser = subparsers.add_parser(
         "fourier_irls", help="IRLS procedure on Fourier coefficients"
     )
-    fourier_irls_parser.add_argument(
+    fourierIrlsParser.add_argument(
         "--delta",
         type=float,
         help=(
@@ -387,20 +444,24 @@ def build_argument_parser() -> argparse.ArgumentParser:
             "on --weight-approach)"
         ),
     )
-    fourier_irls_parser.add_argument(
+    fourierIrlsParser.add_argument(
         "--weight-approach",
+        dest="weightApproach",
         type=str,
         choices=get_args(WeightApproach),
         default="per-coefficient",
     )
-    fourier_irls_parser.add_argument(
+    fourierIrlsParser.add_argument(
         "--lowpass-mask",
+        dest="lowpassMask",
         action=argparse.BooleanOptionalAction,
         default=False,
         help="Use lowpass mask",
     )
-    fourier_irls_parser.add_argument(
+    fourierIrlsParser.add_argument(
         "--lowpass-mask-cutoff",
+        dest="lowpassMaskCutoff",
+        metavar="LOWPASS_MASK_CUTOFF",
         type=float,
         help=(
             "Normalized lowpass mask cutoff frequency. Only used if '--lowpass-mask' "
@@ -411,70 +472,70 @@ def build_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def parse_pipeline_config(args: argparse.Namespace) -> PipelineConfig:
-    io_cfg = IOConfig(
-        input_xmd=args.input_xmd,
-        out_star=args.out_star,
-        out_corrected_avgs=args.out_corrected_avgs,
-        out_original_avgs=args.out_original_avgs,
-        out_low_weight_avgs=args.out_low_weight_avgs,
-        out_high_weight_avgs=args.out_high_weight_avgs,
-        outlier_proportion_for_avgs=args.outlier_proportion_for_avgs,
-        group_by_column=args.group_by_column,
+def parsePipelineConfig(args: argparse.Namespace) -> PipelineConfig:
+    ioCfg = IOConfig(
+        inputXmd=args.inputXmd,
+        outStar=args.outStar,
+        outCorrectedAvgs=args.outCorrectedAvgs,
+        outOriginalAvgs=args.outOriginalAvgs,
+        outLowWeightAvgs=args.outLowWeightAvgs,
+        outHighWeightAvgs=args.outHighWeightAvgs,
+        outlierProportionForAvgs=args.outlierProportionForAvgs,
+        groupByColumn=args.groupByColumn,
         overwrite=args.overwrite,
     )
 
-    if args.estimator_type == "fourier_irls":
-        method_params = {
-            "fourier_options": _resolve_fourier_options(
-                weight_approach=args.weight_approach,
+    if args.estimatorType == "fourier_irls":
+        methodParams = {
+            "fourier_options": resolveFourierOptions(
+                weightApproach=args.weightApproach,
                 delta=args.delta,
-                lowpass_mask=args.lowpass_mask,
-                lowpass_mask_cutoff=args.lowpass_mask_cutoff,
+                lowpassMask=args.lowpassMask,
+                lowpassMaskCutoff=args.lowpassMaskCutoff,
             )
         }
-    elif args.estimator_type == "admm":
-        method_params = {
-            "initial_mu": args.initial_mu,
-            "fourier_multiplier": args.fourier_multiplier,
-            "internal_max_iter": args.internal_max_iter,
-            "fourier_options": _resolve_fourier_options(
-                weight_approach=args.fourier_weight_approach,
-                delta=args.fourier_delta,
-                lowpass_mask=args.fourier_lowpass_mask,
-                lowpass_mask_cutoff=args.fourier_lowpass_mask_cutoff,
+    elif args.estimatorType == "admm":
+        methodParams = {
+            "initial_mu": args.initialMu,
+            "fourier_multiplier": args.fourierMultiplier,
+            "internal_max_iter": args.internalMaxIter,
+            "fourier_options": resolveFourierOptions(
+                weightApproach=args.fourierWeightApproach,
+                delta=args.fourierDelta,
+                lowpassMask=args.fourierLowpassMask,
+                lowpassMaskCutoff=args.fourierLowpassMaskCutoff,
             ),
         }
     else:
-        method_params = {}
+        methodParams = {}
 
-    # Resolve dynamic default for max_iter
-    max_iter = args.estimator_max_iter
-    if max_iter is None:
-        max_iter = DEFAULT_MAX_ITERATIONS.get(args.estimator_type, 50)
+    # Resolve dynamic default for maxIter
+    maxIter = args.estimatorMaxIter
+    if maxIter is None:
+        maxIter = DEFAULT_MAX_ITERATIONS.get(args.estimatorType, 50)
 
-    estimator_cfg = EstimatorConfig(
-        estimator_type=args.estimator_type,
-        max_iter=max_iter,
-        tolerance=args.estimator_tolerance,
-        params=method_params,
+    estimatorCfg = EstimatorConfig(
+        estimatorType=args.estimatorType,
+        maxIter=maxIter,
+        tolerance=args.estimatorTolerance,
+        params=methodParams,
     )
 
-    gmm_cfg = None
+    gmmCfg = None
     if args.gmm:
-        gmm_cfg = GMMConfig(
-            external_max_iter=args.gmm_external_max_iter,
-            internal_max_iter=args.gmm_internal_max_iter,
-            initial_bad_weight=args.gmm_initial_bad_weight,
+        gmmCfg = GMMConfig(
+            externalMaxIter=args.gmmExternalMaxIter,
+            internalMaxIter=args.gmmInternalMaxIter,
+            initialBadWeight=args.gmmInitialBadWeight,
             # GMM works with distances internally, so the quantile has to be flipped
-            initial_bad_quantile=(
+            initialBadQuantile=(
                 None
-                if args.gmm_initial_bad_quantile is None
-                else 1.0 - args.gmm_initial_bad_quantile
+                if args.gmmInitialBadQuantile is None
+                else 1.0 - args.gmmInitialBadQuantile
             ),
-            check_degenerate=args.gmm_check_degenerate,
-            min_component_separation=args.gmm_min_component_sep,
-            min_good_component_weight=args.gmm_min_good_weight,
+            checkDegenerate=args.gmmCheckDegenerate,
+            minComponentSeparation=args.gmmMinComponentSep,
+            minGoodComponentWeight=args.gmmMinGoodWeight,
         )
 
     device = args.device
@@ -484,12 +545,10 @@ def parse_pipeline_config(args: argparse.Namespace) -> PipelineConfig:
         )
         device = "cpu"
 
-    return PipelineConfig(
-        device=device, io=io_cfg, estimator=estimator_cfg, gmm=gmm_cfg
-    )
+    return PipelineConfig(device=device, io=ioCfg, estimator=estimatorCfg, gmm=gmmCfg)
 
 
-def validate_item_ids(data: pd.DataFrame, name: str) -> None:
+def validateItemIds(data: pd.DataFrame, name: str) -> None:
     """Validate that metadata contains unique, nonmissing particle IDs."""
     if MDL_ITEM_ID_COLUMN not in data.columns:
         raise ValueError(f"{name} metadata does not contain '{MDL_ITEM_ID_COLUMN}'.")
@@ -503,14 +562,14 @@ def validate_item_ids(data: pd.DataFrame, name: str) -> None:
         )
 
 
-def validate_assignments(data: pd.DataFrame, group_by_column: str) -> pd.Series:
+def validateAssignments(data: pd.DataFrame, groupByColumn: str) -> pd.Series:
     """Validate particle assignments and return the group IDs as integers."""
-    keys = [MDL_ITEM_ID_COLUMN, group_by_column]
+    keys = [MDL_ITEM_ID_COLUMN, groupByColumn]
 
-    missing_columns = [key for key in keys if key not in data.columns]
-    if missing_columns:
+    missingColumns = [key for key in keys if key not in data.columns]
+    if missingColumns:
         raise ValueError(
-            f"Input metadata is missing required columns: {missing_columns}."
+            f"Input metadata is missing required columns: {missingColumns}."
         )
 
     if data[keys].isna().any().any():
@@ -518,11 +577,11 @@ def validate_assignments(data: pd.DataFrame, group_by_column: str) -> pd.Series:
 
     # Normalize group values for validation, without modifying the input.
     pairs = data[keys].copy()
-    pairs[group_by_column] = pd.to_numeric(
-        pairs[group_by_column],
+    pairs[groupByColumn] = pd.to_numeric(
+        pairs[groupByColumn],
         errors="raise",
     )
-    groups = pairs[group_by_column].to_numpy()
+    groups = pairs[groupByColumn].to_numpy()
 
     if (
         not np.isfinite(groups).all()
@@ -537,382 +596,382 @@ def validate_assignments(data: pd.DataFrame, group_by_column: str) -> pd.Series:
             "within the same group."
         )
 
-    return pairs[group_by_column].astype(np.int64)
+    return pairs[groupByColumn].astype(np.int64)
 
 
-def _initialize_irls(
-    config: EstimatorConfig, unmasked_images: torch.Tensor, masked_images: torch.Tensor
+def initializeIrls(
+    config: EstimatorConfig, unmaskedImages: torch.Tensor, maskedImages: torch.Tensor
 ) -> IRLSMEstimator:
     # Calculate the automatic scaling parameter for the distance or weight functions.
-    auto_beta = calculate_beta_auto(imgs=unmasked_images, mult=1.0)
+    autoBeta = calculateBetaAuto(imgs=unmaskedImages, mult=1.0)
 
     # Calculate norms and flatten images for precomputed versions of
     # distance or weight functions
-    masked_images_flat = masked_images.flatten(1)
-    image_norm_sq = masked_images_flat.square().sum(dim=1)
-    image_norms = image_norm_sq.sqrt()
+    maskedImagesFlat = maskedImages.flatten(1)
+    imageNormSq = maskedImagesFlat.square().sum(dim=1)
+    imageNorms = imageNormSq.sqrt()
 
-    def tagare_weight_function(
-        _unused_images: torch.Tensor,
+    def tagareWeightFunction(
+        unusedImages: torch.Tensor,
         reference: torch.Tensor,
-        _unused_std: torch.Tensor,
+        unusedStd: torch.Tensor,
     ):
-        return tagare_weight_precomputed(
-            images_flat=masked_images_flat,
-            image_norms=image_norms,
-            image_norm_sq=image_norm_sq,
+        return tagareWeightPrecomputed(
+            imagesFlat=maskedImagesFlat,
+            imageNorms=imageNorms,
+            imageNormSq=imageNormSq,
             reference=reference,
-            beta=auto_beta,
+            beta=autoBeta,
         )
 
     return IRLSMEstimator(
-        weight_function=tagare_weight_function,
-        max_iter=config.max_iter,
+        weightFunction=tagareWeightFunction,
+        maxIter=config.maxIter,
         tol=config.tolerance,
     )
 
 
-def _build_fourier_irls(
+def buildFourierIrls(
     options: FourierOptions,
     *,
-    image_shape: torch.Size,
+    imageShape: torch.Size,
     device: torch.device,
-    max_iter: int,
+    maxIter: int,
     tolerance: float,
 ) -> JointIRLSFourier:
-    if options.weight_approach == "per-coefficient":
-        weight_function = partial(
-            smooth_redescending_weights_modulus, delta=options.delta
-        )
+    if options.weightApproach == "per-coefficient":
+        weightFunction = partial(smoothRedescendingWeightsModulus, delta=options.delta)
     else:
-        weight_function = partial(smooth_redescending_weights_norm, delta=options.delta)
+        weightFunction = partial(smoothRedescendingWeightsNorm, delta=options.delta)
 
     mask = None
-    if options.lowpass_mask_cutoff is not None:
-        mask_np = create_lowpass_rfft_mask(
-            image_shape=image_shape,
-            cutoff=options.lowpass_mask_cutoff,
+    if options.lowpassMaskCutoff is not None:
+        maskNp = createLowpassRfftMask(
+            imageShape=imageShape,
+            cutoff=options.lowpassMaskCutoff,
             unit="normalized",
         )
-        mask = torch.as_tensor(mask_np, device=device)
+        mask = torch.as_tensor(maskNp, device=device)
 
     solver = IRLSMEstimator(
-        weight_function=weight_function,
-        max_iter=max_iter,
+        weightFunction=weightFunction,
+        maxIter=maxIter,
         tol=tolerance,
     )
     return JointIRLSFourier(
-        irls_solver=solver,
-        weight_approach=options.weight_approach,
+        irlsSolver=solver,
+        weightApproach=options.weightApproach,
         mask=mask,
     )
 
 
-def _initialize_fourier_irls(
-    config: EstimatorConfig, unmasked_images: torch.Tensor, masked_images: torch.Tensor
+def initializeFourierIrls(
+    config: EstimatorConfig, unmaskedImages: torch.Tensor, maskedImages: torch.Tensor
 ) -> JointIRLSFourier:
-    return _build_fourier_irls(
+    return buildFourierIrls(
         options=config.params["fourier_options"],
-        image_shape=unmasked_images.shape[1:],
-        device=unmasked_images.device,
-        max_iter=config.max_iter,
+        imageShape=unmaskedImages.shape[1:],
+        device=unmaskedImages.device,
+        maxIter=config.maxIter,
         tolerance=config.tolerance,
     )
 
 
-def _initialize_admm(
-    config: EstimatorConfig, unmasked_images: torch.Tensor, masked_images: torch.Tensor
+def initializeAdmm(
+    config: EstimatorConfig, unmaskedImages: torch.Tensor, maskedImages: torch.Tensor
 ) -> ADMMEstimator:
     params = config.params
 
-    real_irls_config = replace(config, max_iter=params["internal_max_iter"])
-    real_irls = _initialize_irls(real_irls_config, unmasked_images, masked_images)
-    fourier_irls = _build_fourier_irls(
+    realIrlsConfig = cast(
+        EstimatorConfig, replace(config, maxIter=params["internal_max_iter"])
+    )
+    realIrls = initializeIrls(realIrlsConfig, unmaskedImages, maskedImages)
+    fourierIrls = buildFourierIrls(
         options=params["fourier_options"],
-        image_shape=unmasked_images.shape[1:],
-        device=unmasked_images.device,
-        max_iter=params["internal_max_iter"],
+        imageShape=unmaskedImages.shape[1:],
+        device=unmaskedImages.device,
+        maxIter=params["internal_max_iter"],
         tolerance=config.tolerance,
     )
 
     return ADMMEstimator(
-        irls_real=real_irls,
-        irls_fourier=fourier_irls,
-        max_iter=config.max_iter,
-        initial_mu=params["initial_mu"],
-        fourier_multiplier=params["fourier_multiplier"],
+        irlsReal=realIrls,
+        irlsFourier=fourierIrls,
+        maxIter=config.maxIter,
+        initialMu=params["initial_mu"],
+        fourierMultiplier=params["fourier_multiplier"],
     )
 
 
 ESTIMATOR_INITIALIZERS = {
-    "irls": _initialize_irls,
-    "fourier_irls": _initialize_fourier_irls,
-    "admm": _initialize_admm,
+    "irls": initializeIrls,
+    "fourier_irls": initializeFourierIrls,
+    "admm": initializeAdmm,
 }
 
 
-def initialize_estimator(
-    pipeline_config: PipelineConfig,
-    unmasked_images: torch.Tensor,
-    masked_images: torch.Tensor,
+def initializeEstimator(
+    pipelineConfig: PipelineConfig,
+    unmaskedImages: torch.Tensor,
+    maskedImages: torch.Tensor,
 ):
-    gmm_config = pipeline_config.gmm
-    estimator_config = pipeline_config.estimator
-    estimator_type = estimator_config.estimator_type
+    gmmConfig = pipelineConfig.gmm
+    estimatorConfig = pipelineConfig.estimator
+    estimatorType = estimatorConfig.estimatorType
 
-    estimator = ESTIMATOR_INITIALIZERS[estimator_type](
-        estimator_config, unmasked_images, masked_images
+    estimator = ESTIMATOR_INITIALIZERS[estimatorType](
+        estimatorConfig, unmaskedImages, maskedImages
     )
 
-    if gmm_config is None:
+    if gmmConfig is None:
         return estimator
 
-    def distance_function(images, reference):
+    def distanceFunction(images, reference):
         weights = estimator.fit(images, reference=reference).weights
         # Weights are aggregated per-image and have shape (n, 1, ..., 1)
         return -weights.reshape(-1)
 
     return RecursiveGMMEstimator(
-        distance_function=distance_function,
-        max_iter=gmm_config.external_max_iter,
-        tol=estimator_config.tolerance,
-        initial_bad_mean_quantile=gmm_config.initial_bad_quantile,
-        initial_bad_weight=gmm_config.initial_bad_weight,
-        gmm_max_iter=gmm_config.internal_max_iter,
-        check_degenerate_model=gmm_config.check_degenerate,
-        min_component_separation=gmm_config.min_component_separation,
-        min_good_component_weight=gmm_config.min_good_component_weight,
+        distanceFunction=distanceFunction,
+        maxIter=gmmConfig.externalMaxIter,
+        tol=estimatorConfig.tolerance,
+        initialBadMeanQuantile=gmmConfig.initialBadQuantile,
+        initialBadWeight=gmmConfig.initialBadWeight,
+        gmmMaxIter=gmmConfig.internalMaxIter,
+        checkDegenerateModel=gmmConfig.checkDegenerate,
+        minComponentSeparation=gmmConfig.minComponentSeparation,
+        minGoodComponentWeight=gmmConfig.minGoodComponentWeight,
     )
 
 
-def valid_image_mask(images: torch.Tensor) -> np.ndarray:
+def validImageMask(images: torch.Tensor) -> np.ndarray:
     """Reject nonfinite pixels and absolute values above MAX_ABS_PIXEL."""
     return (images.abs() <= MAX_ABS_PIXEL).flatten(1).all(dim=1).numpy()
 
 
-def process_class(
+def processClass(
     images: torch.Tensor,
-    pipeline_config: PipelineConfig,
+    pipelineConfig: PipelineConfig,
 ) -> ClassProcessingResults:
     """Estimate averages and weights for the valid images in one class."""
-    mask_np = create_circular_mask(
-        image_shape=tuple(images.shape[1:]),
+    maskNp = createCircularMask(
+        imageShape=tuple(images.shape[1:]),
         radius=images.shape[1] // 2,
     )
-    mask_tensor = torch.from_numpy(mask_np).to(
+    maskTensor = torch.from_numpy(maskNp).to(
         device=images.device,
         dtype=images.dtype,
     )
-    masked_images = images * mask_tensor
+    maskedImages = images * maskTensor
 
-    estimator = initialize_estimator(
-        pipeline_config, unmasked_images=images, masked_images=masked_images
+    estimator = initializeEstimator(
+        pipelineConfig, unmaskedImages=images, maskedImages=maskedImages
     )
-    reference = masked_images.mean(dim=0)
+    reference = maskedImages.mean(dim=0)
 
-    result = estimator.fit(images=masked_images, reference=reference)
-    fit_weights_np = result.weights.detach().cpu().numpy().reshape(-1)
+    result = estimator.fit(images=maskedImages, reference=reference)
+    fitWeightsNp = result.weights.detach().cpu().numpy().reshape(-1)
 
-    gmm_distances = result.gmm_distances
-    if gmm_distances is None:
-        robust_weights_np = fit_weights_np
-        gmm_weights_np = None
+    gmmDistances = result.gmmDistances
+    if gmmDistances is None:
+        robustWeightsNp = fitWeightsNp
+        gmmWeightsNp = None
     else:
-        robust_weights_np = -gmm_distances.detach().cpu().numpy().reshape(-1)
-        gmm_weights_np = fit_weights_np
+        robustWeightsNp = -gmmDistances.detach().cpu().numpy().reshape(-1)
+        gmmWeightsNp = fitWeightsNp
 
-    io = pipeline_config.io
+    io = pipelineConfig.io
 
-    unmasked_corrected_average = (
-        weighted_average(images, result.weights).detach().cpu().numpy()
+    unmaskedCorrectedAverage = (
+        weightedAverage(images, result.weights).detach().cpu().numpy()
     )
-    unmasked_original_average = images.mean(dim=0).detach().cpu().numpy()
+    unmaskedOriginalAverage = images.mean(dim=0).detach().cpu().numpy()
 
-    weights = fit_weights_np
+    weights = fitWeightsNp
 
-    high_weight_average = None
-    if io.out_high_weight_avgs:
-        outlier_proportion = io.outlier_proportion_for_avgs
-        top_weight = np.quantile(weights, 1.0 - outlier_proportion)
-        high_mask = weights >= top_weight
+    highWeightAverage = None
+    if io.outHighWeightAvgs:
+        outlierProportion = io.outlierProportionForAvgs
+        topWeight = np.quantile(weights, 1.0 - outlierProportion)
+        highMask = weights >= topWeight
 
-        if high_mask.any():
-            high_weight_average = images[high_mask].mean(dim=0).detach().cpu().numpy()
+        if highMask.any():
+            highWeightAverage = images[highMask].mean(dim=0).detach().cpu().numpy()
 
-    low_weight_average = None
-    if io.out_low_weight_avgs:
-        outlier_proportion = io.outlier_proportion_for_avgs
-        bottom_weight = np.quantile(weights, outlier_proportion)
-        low_mask = weights <= bottom_weight
+    lowWeightAverage = None
+    if io.outLowWeightAvgs:
+        outlierProportion = io.outlierProportionForAvgs
+        bottomWeight = np.quantile(weights, outlierProportion)
+        lowMask = weights <= bottomWeight
 
-        if low_mask.any():
-            low_weight_average = images[low_mask].mean(dim=0).detach().cpu().numpy()
+        if lowMask.any():
+            lowWeightAverage = images[lowMask].mean(dim=0).detach().cpu().numpy()
 
     return ClassProcessingResults(
-        unmasked_corrected_average=unmasked_corrected_average,
-        unmasked_original_average=unmasked_original_average,
-        unmasked_low_weight_average=low_weight_average,
-        unmasked_high_weight_average=high_weight_average,
-        robust_weights=robust_weights_np,
-        gmm_weights=gmm_weights_np,
+        unmaskedCorrectedAverage=unmaskedCorrectedAverage,
+        unmaskedOriginalAverage=unmaskedOriginalAverage,
+        unmaskedLowWeightAverage=lowWeightAverage,
+        unmaskedHighWeightAverage=highWeightAverage,
+        robustWeights=robustWeightsNp,
+        gmmWeights=gmmWeightsNp,
     )
 
 
-def write_weights_to_dataframe(
-    write_metadata: pd.DataFrame,
-    robust_weights_np: np.ndarray,
-    gmm_weights_np: np.ndarray | None,
-    row_index: pd.Index,
-    group_by_column: str,
-    group_by_value: int,
-    eps_std: float = 1.0e-6,
+def writeWeightsToDataframe(
+    writeMetadata: pd.DataFrame,
+    robustWeightsNp: np.ndarray,
+    gmmWeightsNp: np.ndarray | None,
+    rowIndex: pd.Index,
+    groupByColumn: str,
+    groupByValue: int,
+    epsStd: float = 1.0e-6,
 ) -> None:
     """
     Store each particle's group and all weights from its best assignment.
-    The input ``write_metadata`` should be indexed by ``MDL_ITEM_ID_COLUMN``.
+    The input ``writeMetadata`` should be indexed by ``MDL_ITEM_ID_COLUMN``.
     """
-    std = robust_weights_np.std()
-    standardized_weights = (
-        (robust_weights_np - robust_weights_np.mean()) / std
-        if std > eps_std
-        else np.zeros_like(robust_weights_np)
+    std = robustWeightsNp.std()
+    standardizedWeights = (
+        (robustWeightsNp - robustWeightsNp.mean()) / std
+        if std > epsStd
+        else np.zeros_like(robustWeightsNp)
     )
 
-    weights_by_column = {
-        ROBUST_WEIGHT_COL: robust_weights_np,
-        STD_ROBUST_WEIGHT_COL: standardized_weights,
+    weightsByColumn = {
+        ROBUST_WEIGHT_COL: robustWeightsNp,
+        STD_ROBUST_WEIGHT_COL: standardizedWeights,
     }
-    if gmm_weights_np is not None:
-        weights_by_column[GMM_WEIGHT_COL] = gmm_weights_np
+    if gmmWeightsNp is not None:
+        weightsByColumn[GMM_WEIGHT_COL] = gmmWeightsNp
 
-    for column, values in weights_by_column.items():
+    for column, values in weightsByColumn.items():
         if not np.isfinite(values).all():
             raise ValueError(
-                f"Group {group_by_value} produced nonfinite {column} values."
+                f"Group {groupByValue} produced nonfinite {column} values."
             )
 
-        write_metadata.loc[row_index, column] = values
+        writeMetadata.loc[rowIndex, column] = values
 
 
-def allocate_average_stacks(
-    io_config: IOConfig,
-    input_metadata_df: pd.DataFrame,
-    n_classes: int,
+def allocateAverageStacks(
+    ioConfig: IOConfig,
+    inputMetadataDf: pd.DataFrame,
+    nClasses: int,
 ) -> dict[str, tuple[Path, np.ndarray]]:
-    stack_path = Path(
-        str(input_metadata_df["image"].to_numpy()[0]).split("@", maxsplit=1)[1]
+    stackPath = Path(
+        str(inputMetadataDf["image"].to_numpy()[0]).split("@", maxsplit=1)[1]
     )
 
-    with mrcfile.open(stack_path, header_only=True) as mrc:
+    with mrcfile.open(stackPath, header_only=True) as mrc:
         nx = mrc.header.nx
         ny = mrc.header.ny
 
-    average_stacks: dict[str, tuple[Path, np.ndarray]] = {}
-    average_stacks_shape = (n_classes, ny, nx)
+    averageStacks: dict[str, tuple[Path, np.ndarray]] = {}
+    averageStacksShape = (nClasses, ny, nx)
 
-    for path_field, result_field in AVERAGE_STACK_OUTPUTS:
-        path = getattr(io_config, path_field)
+    for pathField, resultField in AVERAGE_STACK_OUTPUTS:
+        path = getattr(ioConfig, pathField)
         if path:
-            average_stacks[result_field] = (
+            averageStacks[resultField] = (
                 path,
-                np.empty(average_stacks_shape, dtype=np.float32),
+                np.empty(averageStacksShape, dtype=np.float32),
             )
 
-    return average_stacks
+    return averageStacks
 
 
-def get_weight_columns(pipeline_config: PipelineConfig):
-    base_weight_cols = [ROBUST_WEIGHT_COL, STD_ROBUST_WEIGHT_COL]
-    if pipeline_config.gmm is None:
-        return base_weight_cols
-    return base_weight_cols + [GMM_WEIGHT_COL]
+def getWeightColumns(pipelineConfig: PipelineConfig):
+    baseWeightCols = [ROBUST_WEIGHT_COL, STD_ROBUST_WEIGHT_COL]
+    if pipelineConfig.gmm is None:
+        return baseWeightCols
+    return baseWeightCols + [GMM_WEIGHT_COL]
 
 
 def main() -> None:
-    parser = build_argument_parser()
+    parser = buildArgumentParser()
     args = parser.parse_args()
-    pipeline_config = parse_pipeline_config(args)
+    pipelineConfig = parsePipelineConfig(args)
 
-    input_metadata_df = pd.DataFrame(starfile.read(pipeline_config.io.input_xmd))
+    inputMetadataDf = pd.DataFrame(starfile.read(pipelineConfig.io.inputXmd))
 
-    group_by_column = pipeline_config.io.group_by_column
-    input_metadata_df[group_by_column] = validate_assignments(
-        input_metadata_df, group_by_column
-    )
-    groups = input_metadata_df.groupby(group_by_column, sort=True)
+    groupByColumn = pipelineConfig.io.groupByColumn
+    inputMetadataDf[groupByColumn] = validateAssignments(inputMetadataDf, groupByColumn)
+    groups = inputMetadataDf.groupby(groupByColumn, sort=True)
 
-    weight_columns = get_weight_columns(pipeline_config)
-    out_md = None
-    if pipeline_config.io.out_star is not None:
-        out_md = input_metadata_df[[MDL_ITEM_ID_COLUMN, group_by_column]].copy()
-        for column in weight_columns:
-            out_md[column] = np.nan
+    weightColumns = getWeightColumns(pipelineConfig)
+    outMd = None
+    if pipelineConfig.io.outStar is not None:
+        outMd = inputMetadataDf[[MDL_ITEM_ID_COLUMN, groupByColumn]].copy()
+        for column in weightColumns:
+            outMd[column] = np.nan
 
-    average_stacks = allocate_average_stacks(
-        io_config=pipeline_config.io,
-        input_metadata_df=input_metadata_df,
-        n_classes=groups.ngroups,
+    averageStacks = allocateAverageStacks(
+        ioConfig=pipelineConfig.io,
+        inputMetadataDf=inputMetadataDf,
+        nClasses=groups.ngroups,
     )
 
-    excluded_ids = set()
-    excluded_by_class = {}
-    for index, (class_value, class_data) in enumerate(groups):
-        images = read_images(data=class_data)
-        valid = valid_image_mask(images)
-        excluded_rows = class_data.loc[~valid]
-        if not excluded_rows.empty:
-            excluded_ids.update(excluded_rows[MDL_ITEM_ID_COLUMN])
-            excluded_by_class[class_value] = len(excluded_rows)
-            if out_md is not None:
-                out_md.loc[excluded_rows.index, weight_columns] = 0.0
+    excludedIds = set()
+    excludedByClass = {}
+    for index, (classValue, classData) in enumerate(groups):
+        images = readImages(data=classData)
+        valid = validImageMask(images)
+        excludedRows = classData.loc[~valid]
+        if not excludedRows.empty:
+            excludedIds.update(excludedRows[MDL_ITEM_ID_COLUMN])
+            excludedByClass[classValue] = len(excludedRows)
+            if outMd is not None:
+                outMd.loc[excludedRows.index, weightColumns] = 0.0
 
         if not valid.any():
             # Preserve the class-to-stack index for consumers of standalone output.
-            for _, stack in average_stacks.values():
+            for _, stack in averageStacks.values():
                 stack[index] = 0.0
             continue
 
-        class_results = process_class(images[valid].to(pipeline_config.device), pipeline_config)
+        classResults = processClass(
+            images[valid].to(pipelineConfig.device), pipelineConfig
+        )
 
-        for result_field, (_, stack) in average_stacks.items():
-            average = getattr(class_results, result_field)
+        for resultField, (_, stack) in averageStacks.items():
+            average = getattr(classResults, resultField)
             stack[index] = 0.0 if average is None else average
 
-        if out_md is not None:
-            write_weights_to_dataframe(
-                group_by_column=group_by_column,
-                group_by_value=class_value,
-                write_metadata=out_md,
-                row_index=class_data.index[valid],
-                robust_weights_np=class_results.robust_weights,
-                gmm_weights_np=class_results.gmm_weights,
+        if outMd is not None:
+            writeWeightsToDataframe(
+                groupByColumn=groupByColumn,
+                groupByValue=classValue,
+                writeMetadata=outMd,
+                rowIndex=classData.index[valid],
+                robustWeightsNp=classResults.robustWeights,
+                gmmWeightsNp=classResults.gmmWeights,
             )
 
-    if excluded_ids:
+    if excludedIds:
         classes = ", ".join(
-            f"{class_id} ({count})" for class_id, count in excluded_by_class.items()
+            f"{classId} ({count})" for classId, count in excludedByClass.items()
         )
         warnings.warn(
-            f"Excluded {len(excluded_ids)} particle image(s) with NaN, infinite, or "
+            f"Excluded {len(excludedIds)} particle image(s) with NaN, infinite, or "
             f"extreme pixel values. Classes: {classes}.",
             stacklevel=1,
         )
 
-    for path, stack in average_stacks.values():
-        mrcfile.write(name=path, data=stack, overwrite=pipeline_config.io.overwrite)
+    for path, stack in averageStacks.values():
+        mrcfile.write(name=path, data=stack, overwrite=pipelineConfig.io.overwrite)
 
-    if out_md is not None:
-        if out_md[weight_columns].isna().any().any():
+    if outMd is not None:
+        if outMd[weightColumns].isna().any().any():
             raise RuntimeError("Some particles were not assigned weights.")
 
-        output_groups = out_md[group_by_column]
-        if output_groups.isna().any() or (output_groups < 0).any():
+        outputGroups = outMd[groupByColumn]
+        if outputGroups.isna().any() or (outputGroups < 0).any():
             raise RuntimeError("Some particles were not assigned a valid group.")
 
-        out_md[group_by_column] = output_groups.astype(np.int64)
+        outMd[groupByColumn] = outputGroups.astype(np.int64)
 
         starfile.write(
-            data=out_md, filename=args.out_star, overwrite=pipeline_config.io.overwrite
+            data=outMd, filename=args.outStar, overwrite=pipelineConfig.io.overwrite
         )
 
 

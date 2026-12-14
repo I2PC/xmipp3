@@ -59,14 +59,16 @@ class TorchGaussianMixture:
         self.n_iter_: int = 0
         self.lower_bound_: torch.Tensor | None = None
 
-    def _prepare_input(self, x: torch.Tensor) -> torch.Tensor:
+    def prepareInput(self, x: torch.Tensor) -> torch.Tensor:
         x = torch.as_tensor(x)
 
         if x.ndim == 1:
             x = x[:, None]
 
         if x.ndim != 2:
-            raise ValueError(f"Expected x with shape (n,) or (n, d), got {tuple(x.shape)}.")
+            raise ValueError(
+                f"Expected x with shape (n,) or (n, d), got {tuple(x.shape)}."
+            )
 
         if x.shape[0] < self.n_components:
             raise ValueError(
@@ -76,7 +78,7 @@ class TorchGaussianMixture:
 
         return x
 
-    def _make_generator(self, device: torch.device) -> torch.Generator | None:
+    def makeGenerator(self, device: torch.device) -> torch.Generator | None:
         if self.random_state is None:
             return None
 
@@ -84,7 +86,7 @@ class TorchGaussianMixture:
         generator.manual_seed(self.random_state)
         return generator
 
-    def _initialize(self, x: torch.Tensor) -> None:
+    def initialize(self, x: torch.Tensor) -> None:
         n, d = x.shape
         device = x.device
         dtype = x.dtype
@@ -95,10 +97,12 @@ class TorchGaussianMixture:
             means = torch.as_tensor(self.means_init, dtype=dtype, device=device)
             means = means.reshape(self.n_components, d)
         else:
-            generator = self._make_generator(device)
+            generator = self.makeGenerator(device)
             if generator is not None:
                 # Randomly sample 'k' unique data points from x
-                indices = torch.randperm(n, generator=generator, device=device)[:self.n_components]
+                indices = torch.randperm(n, generator=generator, device=device)[
+                    : self.n_components
+                ]
                 means = x[indices].clone()
             # If random state is None, fall back to deterministic initialization
             else:
@@ -126,50 +130,50 @@ class TorchGaussianMixture:
             )
 
         # Shared empirical variance as a safe initial covariance.
-        var = x.var(dim=0, unbiased=False).clamp_min(self.reg_covar)
+        var = torch.var(x, dim=0, correction=0).clamp_min(self.reg_covar)
         covariances = var.expand(self.n_components, d).clone()
 
         self.weights_ = weights
         self.means_ = means
         self.covariances_ = covariances
 
-    def _estimate_log_gaussian_prob(self, x: torch.Tensor) -> torch.Tensor:
+    def estimateLogGaussianProb(self, x: torch.Tensor) -> torch.Tensor:
         """
         Returns log N(x | mean_k, diag(cov_k)) with shape (n, k).
         """
         if self.means_ is None or self.covariances_ is None:
             raise RuntimeError("Model parameters are not initialized.")
 
-        x_expanded = x[:, None, :]                  # (n, 1, d)
-        means = self.means_[None, :, :]             # (1, k, d)
-        covariances = self.covariances_[None, :, :] # (1, k, d)
+        xExpanded = x[:, None, :]  # (n, 1, d)
+        means = self.means_[None, :, :]  # (1, k, d)
+        covariances = self.covariances_[None, :, :]  # (1, k, d)
 
-        log_2pi = math.log(2.0 * math.pi)
+        log2Pi = math.log(2.0 * math.pi)
 
-        log_prob = -0.5 * (
-            ((x_expanded - means) ** 2 / covariances).sum(dim=-1)
+        logProb = -0.5 * (
+            ((xExpanded - means) ** 2 / covariances).sum(dim=-1)
             + torch.log(covariances).sum(dim=-1)
-            + x.shape[1] * log_2pi
+            + x.shape[1] * log2Pi
         )
 
-        return log_prob
+        return logProb
 
-    def _e_step(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def eStep(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         if self.weights_ is None:
             raise RuntimeError("Model parameters are not initialized.")
 
-        log_gaussian = self._estimate_log_gaussian_prob(x)
-        log_weights = torch.log(self.weights_.clamp_min(torch.finfo(x.dtype).eps))
-        weighted_log_prob = log_gaussian + log_weights[None, :]
+        logGaussian = self.estimateLogGaussianProb(x)
+        logWeights = torch.log(self.weights_.clamp_min(torch.finfo(x.dtype).eps))
+        weightedLogProb = logGaussian + logWeights[None, :]
 
-        log_prob_norm = torch.logsumexp(weighted_log_prob, dim=1)
-        log_resp = weighted_log_prob - log_prob_norm[:, None]
-        responsibilities = torch.exp(log_resp)
+        logProbNorm = torch.logsumexp(weightedLogProb, dim=1)
+        logResp = weightedLogProb - logProbNorm[:, None]
+        responsibilities = torch.exp(logResp)
 
-        mean_log_likelihood = log_prob_norm.mean()
-        return mean_log_likelihood, responsibilities
+        meanLogLikelihood = logProbNorm.mean()
+        return meanLogLikelihood, responsibilities
 
-    def _m_step(self, x: torch.Tensor, responsibilities: torch.Tensor) -> None:
+    def mStep(self, x: torch.Tensor, responsibilities: torch.Tensor) -> None:
         dtype = x.dtype
         eps = torch.finfo(dtype).eps
 
@@ -188,7 +192,7 @@ class TorchGaussianMixture:
 
     @torch.inference_mode()
     def fit(self, x: torch.Tensor) -> "TorchGaussianMixture":
-        x = self._prepare_input(x)
+        x = self.prepareInput(x)
 
         if (
             not self.warm_start
@@ -196,30 +200,30 @@ class TorchGaussianMixture:
             or self.means_ is None
             or self.covariances_ is None
         ):
-            self._initialize(x)
+            self.initialize(x)
 
-        previous_lower_bound = None
+        previousLowerBound = None
         self.converged_ = False
 
         for i in range(self.max_iter):
-            lower_bound, responsibilities = self._e_step(x)
-            self._m_step(x, responsibilities)
+            lowerBound, responsibilities = self.eStep(x)
+            self.mStep(x, responsibilities)
 
             self.n_iter_ = i + 1
-            self.lower_bound_ = lower_bound
+            self.lower_bound_ = lowerBound
 
-            if previous_lower_bound is not None:
-                change = torch.abs(lower_bound - previous_lower_bound)
+            if previousLowerBound is not None:
+                change = torch.abs(lowerBound - previousLowerBound)
                 if change < self.tol:
                     self.converged_ = True
                     break
 
-            previous_lower_bound = lower_bound
+            previousLowerBound = lowerBound
 
         return self
 
     @torch.inference_mode()
     def predict_proba(self, x: torch.Tensor) -> torch.Tensor:
-        x = self._prepare_input(x)
-        _, responsibilities = self._e_step(x)
+        x = self.prepareInput(x)
+        _, responsibilities = self.eStep(x)
         return responsibilities

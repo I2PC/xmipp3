@@ -2,12 +2,12 @@
 import numpy as np
 
 
-def create_circular_mask(image_shape: tuple[int, int], radius: float) -> np.ndarray:
+def createCircularMask(imageShape: tuple[int, int], radius: float) -> np.ndarray:
     """Create a circular mask centered in the image.
 
     Parameters
     ----------
-    image_shape : Tuple[int, int]
+    imageShape : Tuple[int, int]
         Shape of the image as (height, width).
     radius : float
         Radius of the circle in pixels.
@@ -18,10 +18,10 @@ def create_circular_mask(image_shape: tuple[int, int], radius: float) -> np.ndar
         Boolean array of shape (height, width) where True values fall
         within or on the circle boundary.
     """
-    h, w = image_shape
+    h, w = imageShape
     center = (w // 2, h // 2)
-    Y, X = np.ogrid[:h, :w]
-    dist = (X - center[0]) ** 2 + (Y - center[1]) ** 2
+    y, x = np.ogrid[:h, :w]
+    dist = (x - center[0]) ** 2 + (y - center[1]) ** 2
     return dist <= radius**2
 
 
@@ -30,11 +30,11 @@ def create_circular_mask(image_shape: tuple[int, int], radius: float) -> np.ndar
 ### ===================
 
 
-def _cutoff_to_pixels(
+def cutoffToPixels(
     cutoff: float,
-    image_shape: tuple[int, int],
+    imageShape: tuple[int, int],
     unit: str = "pixels",
-    pixel_size: float | None = None,
+    pixelSize: float | None = None,
 ) -> float:
     """Convert a frequency cutoff to pixels (radius in frequency space).
 
@@ -42,7 +42,7 @@ def _cutoff_to_pixels(
     ----------
     cutoff : float
         Cutoff value expressed in ``unit``.
-    image_shape : tuple[int, int]
+    imageShape : tuple[int, int]
         Spatial shape of the image as (height, width).
     unit : {"pixels", "normalized", "cycles_per_unit", "distance"}, optional
         Unit in which ``cutoff`` is expressed.
@@ -52,14 +52,14 @@ def _cutoff_to_pixels(
         - ``"normalized"`` — fraction of the Nyquist radius, in
           ``[0, 1]``. The Nyquist radius is taken as ``min(h, w) / 2``.
         - ``"cycles_per_unit"`` — spatial frequency in cycles per the
-          same unit as ``pixel_size`` (e.g. cycles/mm). Requires
-          ``pixel_size``.
+          same unit as ``pixelSize`` (e.g. cycles/mm). Requires
+          ``pixelSize``.
         - ``"distance"`` — real-space resolution in the same unit as
-          ``pixel_size`` (e.g. Å, nm, mm). The cutoff is converted to
+          ``pixelSize`` (e.g. Å, nm, mm). The cutoff is converted to
           the equivalent spatial frequency ``1 / cutoff`` before
-          mapping to pixels. Requires ``pixel_size``.
+          mapping to pixels. Requires ``pixelSize``.
 
-    pixel_size : float or None, optional
+    pixelSize : float or None, optional
         Physical size of one pixel in real-space units (e.g. Å/pixel,
         mm/pixel). Required when ``unit`` is ``"cycles_per_unit"`` or
         ``"distance"``; ignored otherwise.
@@ -72,20 +72,20 @@ def _cutoff_to_pixels(
     Raises
     ------
     ValueError
-        If ``unit`` is unrecognised, if ``pixel_size`` is not provided
+        If ``unit`` is unrecognised, if ``pixelSize`` is not provided
         when required, or if ``cutoff <= 0`` when ``unit="distance"``.
     """
-    h, w = image_shape
+    h, w = imageShape
 
     if unit == "pixels":
         return cutoff
 
     if unit == "normalized":
-        nyquist_px = min(h, w) / 2.0
-        return cutoff * nyquist_px
+        nyquistPx = min(h, w) / 2.0
+        return cutoff * nyquistPx
 
     if unit in ("cycles_per_unit", "distance"):
-        if pixel_size is None:
+        if pixelSize is None:
             raise ValueError(f"pixel_size must be provided when unit='{unit}'.")
         if unit == "distance":
             if cutoff <= 0:
@@ -96,9 +96,9 @@ def _cutoff_to_pixels(
             cutoff = 1.0 / cutoff
 
         # cutoff is now in cycles/unit; map to frequency-space pixels
-        f_nyquist = 1.0 / (2.0 * pixel_size)  # cycles/unit at Nyquist
-        nyquist_px = min(h, w) / 2.0  # Nyquist radius in pixels
-        return (cutoff / f_nyquist) * nyquist_px
+        fNyquist = 1.0 / (2.0 * pixelSize)  # cycles/unit at Nyquist
+        nyquistPx = min(h, w) / 2.0  # Nyquist radius in pixels
+        return (cutoff / fNyquist) * nyquistPx
 
     raise ValueError(
         f"Unknown unit '{unit}'. Expected 'pixels', 'normalized', "
@@ -106,11 +106,11 @@ def _cutoff_to_pixels(
     )
 
 
-def create_lowpass_rfft_mask(
-    image_shape: tuple[int, int],
+def createLowpassRfftMask(
+    imageShape: tuple[int, int],
     cutoff: float,
     unit: str = "pixels",
-    pixel_size: float | None = None,
+    pixelSize: float | None = None,
 ) -> np.ndarray:
     """Create a low-pass filter mask for use with ``np.fft.rfft2`` output.
 
@@ -121,7 +121,7 @@ def create_lowpass_rfft_mask(
 
     Parameters
     ----------
-    image_shape : tuple[int, int]
+    imageShape : tuple[int, int]
         Spatial shape of the *original* image as (height, width), i.e.
         the shape **before** calling ``rfft2``.
     cutoff : float
@@ -130,8 +130,8 @@ def create_lowpass_rfft_mask(
         according to ``unit``.
     unit : {"pixels", "normalized", "cycles_per_unit", "distance"}, optional
         Unit for ``cutoff`` (default ``"pixels"``). See
-        :func:`_cutoff_to_pixels` for details.
-    pixel_size : float or None, optional
+        :func:`cutoffToPixels` for details.
+    pixelSize : float or None, optional
         Physical size of one pixel in real-space units. Required when
         ``unit`` is ``"cycles_per_unit"`` or ``"distance"``; ignored
         otherwise.
@@ -146,21 +146,21 @@ def create_lowpass_rfft_mask(
     --------
     Keep the lowest 20 % of the frequency radius:
 
-    >>> mask = create_lowpass_rfft_mask(img.shape, cutoff=0.2, unit="normalized")
+    >>> mask = createLowpassRfftMask(img.shape, cutoff=0.2, unit="normalized")
 
     Keep frequencies corresponding to features larger than 3 Å
     (pixel size 1.5 Å/pixel):
 
-    >>> mask = create_lowpass_rfft_mask(
-    ...     img.shape, cutoff=3.0, unit="distance", pixel_size=1.5
+    >>> mask = createLowpassRfftMask(
+    ...     img.shape, cutoff=3.0, unit="distance", pixelSize=1.5
     ... )
     """
-    h, w = image_shape
-    rfft_w = w // 2 + 1
-    cutoff_px = _cutoff_to_pixels(cutoff, image_shape, unit, pixel_size)
+    h, w = imageShape
+    rfftW = w // 2 + 1
+    cutoffPx = cutoffToPixels(cutoff, imageShape, unit, pixelSize)
 
-    row_freq = np.fft.ifftshift(np.arange(h) - h // 2)
-    col_freq = np.arange(rfft_w)
+    rowFreq = np.fft.ifftshift(np.arange(h) - h // 2)
+    colFreq = np.arange(rfftW)
 
-    R2 = row_freq[:, np.newaxis] ** 2 + col_freq[np.newaxis, :] ** 2
-    return R2 <= cutoff_px**2
+    r2 = rowFreq[:, np.newaxis] ** 2 + colFreq[np.newaxis, :] ** 2
+    return r2 <= cutoffPx**2

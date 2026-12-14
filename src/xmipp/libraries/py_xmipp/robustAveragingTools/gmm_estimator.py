@@ -2,14 +2,17 @@ from collections.abc import Callable
 
 import torch
 from xmippPyModules.robustAveragingTools.results import EstimatorResult
-from xmippPyModules.robustAveragingTools.torch_gaussian_mixture import TorchGaussianMixture
-from xmippPyModules.robustAveragingTools.utils import weighted_average
+from xmippPyModules.robustAveragingTools.torch_gaussian_mixture import (
+    TorchGaussianMixture,
+)
+from xmippPyModules.robustAveragingTools.utils import weightedAverage
 
 MIN_ELEMENTS_FOR_GMM = 50
 DEFAULT_BAD_WEIGHT = 0.05
 DEFAULT_BAD_QUANTILE = 0.95
 
 DistanceFunction = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
+
 
 class _UnusableGMM(Exception):
     """Fall back to uniform weights after an unusable GMM iteration."""
@@ -24,158 +27,158 @@ class RecursiveGMMEstimator:
 
     def __init__(
         self,
-        distance_function: DistanceFunction,
-        max_iter: int = 1,
+        distanceFunction: DistanceFunction,
+        maxIter: int = 1,
         tol: float = 1.0e-4,
-        initial_bad_mean_quantile: float | None = None,
-        initial_bad_weight: float | None = None,
-        random_state: int | None = None,
-        gmm_max_iter: int = 20,
-        gmm_tol: float = 1.0e-4,
-        check_degenerate_model: bool = True,
-        min_component_separation: float = 0.05,
-        min_good_component_weight: float = 0.30,
+        initialBadMeanQuantile: float | None = None,
+        initialBadWeight: float | None = None,
+        randomState: int | None = None,
+        gmmMaxIter: int = 20,
+        gmmTol: float = 1.0e-4,
+        checkDegenerateModel: bool = True,
+        minComponentSeparation: float = 0.05,
+        minGoodComponentWeight: float = 0.30,
     ) -> None:
         self.model = TorchGaussianMixture(
             n_components=2,
-            max_iter=gmm_max_iter,
-            tol=gmm_tol,
-            random_state=random_state,
+            max_iter=gmmMaxIter,
+            tol=gmmTol,
+            random_state=randomState,
             warm_start=True,
         )
 
-        self.distance_function = distance_function
-        self.max_iter = max_iter
+        self.distanceFunction = distanceFunction
+        self.maxIter = maxIter
         self.tol = tol
 
-        if initial_bad_mean_quantile is not None and not (
-            0.5 < initial_bad_mean_quantile < 1.0
+        if initialBadMeanQuantile is not None and not (
+            0.5 < initialBadMeanQuantile < 1.0
         ):
             raise ValueError(
                 "initial_bad_mean_quantile must be strictly between 0.5 and 1.0"
             )
-        if initial_bad_weight is not None and not (0.0 < initial_bad_weight < 1.0):
+        if initialBadWeight is not None and not (0.0 < initialBadWeight < 1.0):
             raise ValueError("initial_bad_weight must be strictly between 0.0 and 1.0")
-        self.initial_bad_mean_quantile = initial_bad_mean_quantile
-        self.initial_bad_weight = initial_bad_weight
+        self.initialBadMeanQuantile = initialBadMeanQuantile
+        self.initialBadWeight = initialBadWeight
 
-        self.check_degenerate_model = check_degenerate_model
-        self.min_component_separation = min_component_separation
-        self.min_good_component_weight = min_good_component_weight
+        self.checkDegenerateModel = checkDegenerateModel
+        self.minComponentSeparation = minComponentSeparation
+        self.minGoodComponentWeight = minGoodComponentWeight
 
-        self.gmm_max_iter = gmm_max_iter
-        self.gmm_tol = gmm_tol
+        self.gmmMaxIter = gmmMaxIter
+        self.gmmTol = gmmTol
 
-        self.n_its = None
+        self.nIts = None
         self.converged = False
 
-    def _new_model(self) -> TorchGaussianMixture:
+    def newModel(self) -> TorchGaussianMixture:
         """
         Creates a new GaussianMixture model. Useful to reset the object's state.
         """
         model = TorchGaussianMixture(
             n_components=2,
-            max_iter=self.gmm_max_iter,
-            tol=self.gmm_tol,
+            max_iter=self.gmmMaxIter,
+            tol=self.gmmTol,
             random_state=self.model.random_state,
             warm_start=True,
         )
 
         return model
 
-    def _initialize_model_params(self, distances: torch.Tensor) -> None:
+    def initializeModelParams(self, distances: torch.Tensor) -> None:
         """
         Initializes self.model's component weight and mean parameters:
         - Good (lower distance) class: weight 0.8, mean equal to the 0.2 quantile of distances.
         - Bad (higher distance) class: weight 0.2, mean equal to the 0.8 quantile of distances.
         """
-        bad_weight = (
+        badWeight = (
             DEFAULT_BAD_WEIGHT
-            if self.initial_bad_weight is None
-            else self.initial_bad_weight
+            if self.initialBadWeight is None
+            else self.initialBadWeight
         )
 
-        component_weights = torch.tensor(
-            [1.0 - bad_weight, bad_weight],
+        componentWeights = torch.tensor(
+            [1.0 - badWeight, badWeight],
             dtype=distances.dtype,
             device=distances.device,
         )
 
-        bad_quantile = (
+        badQuantile = (
             DEFAULT_BAD_QUANTILE
-            if self.initial_bad_mean_quantile is None
-            else self.initial_bad_mean_quantile
+            if self.initialBadMeanQuantile is None
+            else self.initialBadMeanQuantile
         )
-        quantiles_for_means = torch.tensor(
-            [0.5, bad_quantile], dtype=distances.dtype, device=distances.device
+        quantilesForMeans = torch.tensor(
+            [0.5, badQuantile], dtype=distances.dtype, device=distances.device
         )
-        component_means = torch.quantile(distances.reshape(-1), quantiles_for_means)
+        componentMeans = torch.quantile(distances, quantilesForMeans, dim=None)
 
-        self.model.means_init = component_means.reshape(2, 1)
-        self.model.weights_init = component_weights
+        self.model.means_init = componentMeans.reshape(2, 1)
+        self.model.weights_init = componentWeights
 
-    def _preprocess_distances(self, distances: torch.Tensor) -> torch.Tensor:
+    def preprocessDistances(self, distances: torch.Tensor) -> torch.Tensor:
         """
         Validate and standardize the distances used for GMM fitting.
         """
         if distances.numel() < MIN_ELEMENTS_FOR_GMM:
             raise _UnusableGMM("too_few_distances", distances)
 
-        spread = distances.std(unbiased=False)
-        dist_range = distances.max() - distances.min()
-        if not torch.isfinite(spread) or dist_range < 1.0e-8:
+        spread = torch.std(distances, dim=None, correction=0)
+        distRange = distances.max() - distances.min()
+        if not torch.isfinite(spread) or distRange < 1.0e-8:
             raise _UnusableGMM("constant_distances", distances)
 
         std = distances.std().clamp_min(1.0e-8)
         return (distances - distances.mean()) / std
 
-    def _get_good_component_idx(self) -> torch.Tensor:
+    def getGoodComponentIdx(self) -> torch.Tensor:
         """
         Returns the index of the component of the GMM model with a lower mean.
         """
-        return torch.argmin(self.model.means_.mean(dim=1))
+        return torch.argmin(self.model.means_.mean(dim=1), dim=0)
 
-    def _get_model_means(self) -> tuple[float, float]:
+    def getModelMeans(self) -> tuple[float, float]:
         """
         Returns the GMM model's two scalar means
         """
         return self.model.means_[0, 0].item(), self.model.means_[1, 0].item()
 
-    def _get_model_variances(self) -> tuple[float, float]:
+    def getModelVariances(self) -> tuple[float, float]:
         """
         Returns the GMM model's two scalar variances
         """
         return self.model.covariances_[0].item(), self.model.covariances_[1].item()
 
-    def _get_model_component_weights(self) -> tuple[float, float]:
+    def getModelComponentWeights(self) -> tuple[float, float]:
         """
         Returns the GMM model's weight for each of its components. The order
         they are returned in matches the internal model's order, which does
         not necessarily mean the 'good' component is the first one. To identify
-        the good coomponent use ``self._get_good_component_idx()`
+        the good coomponent use ``self.getGoodComponentIdx()`
         """
         return self.model.weights_[0].item(), self.model.weights_[1].item()
 
-    def _responsibility_weights(
+    def responsibilityWeights(
         self, model: TorchGaussianMixture, distances: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Return raw responsibilities and peak-anchored weights for the good component."""
-        good_component = self._get_good_component_idx()
-        raw = model.predict_proba(distances)[:, good_component]
+        goodComponent = self.getGoodComponentIdx()
+        raw = model.predict_proba(distances)[:, goodComponent]
         order = torch.argsort(distances.reshape(-1))
-        sorted_raw = raw[order]
+        sortedRaw = raw[order]
 
-        peak_idx = int(sorted_raw.argmax())
-        sorted_peak = sorted_raw.clone()
-        sorted_peak[:peak_idx] = sorted_raw[peak_idx]
-        sorted_peak[peak_idx:] = sorted_raw[peak_idx:].cummin(dim=0).values
+        peakIdx = int(sortedRaw.argmax())
+        sortedPeak = sortedRaw.clone()
+        sortedPeak[:peakIdx] = sortedRaw[peakIdx]
+        sortedPeak[peakIdx:] = sortedRaw[peakIdx:].cummin(dim=0).values
 
         peak = torch.empty_like(raw)
-        peak[order] = sorted_peak
+        peak[order] = sortedPeak
 
         return raw, peak
 
-    def _degeneracy_checks(self) -> tuple[bool, bool]:
+    def degeneracyChecks(self) -> tuple[bool, bool]:
         """
         Checks whether the two components of a GMM model are degenerate, i.e,
         their means are too close to represent two distinct groups OR the component
@@ -185,10 +188,11 @@ class RecursiveGMMEstimator:
         ----------
         model : TorchGaussianMixture
             One-dimensional GMM model with two components already fit to some data
-        min_component_separation : float
+        minComponentSeparation : float
             Threshold used to check for degeneracy. The model will be considered
             degenerate if
-            ``abs(mean_2 - mean_1) / sqrt(variance_1 + variance_2) < min_component_separation``.
+            ``abs(mean_2 - mean_1) / sqrt(variance_1 + variance_2)
+            < minComponentSeparation``.
         min_component_weight : float
             Minimum weight for the 'good' GMM component. If k is the index of the
             component with a lower mean, the model will be considered degenerate if
@@ -196,32 +200,32 @@ class RecursiveGMMEstimator:
 
         Returns
         -------
-        degenerate_separation : bool
+        degenerateSeparation : bool
             True if the model fails the separation check, False otherwise
-        degenerate_weight : bool
+        degenerateWeight : bool
             True if the model fails the minimum weight check, False otherwise
         """
-        mean1, mean2 = self._get_model_means()
-        variance1, variance2 = self._get_model_variances()
+        mean1, mean2 = self.getModelMeans()
+        variance1, variance2 = self.getModelVariances()
 
-        distance_between_means_sq = (mean2 - mean1) ** 2
-        normalized_separation_sq = distance_between_means_sq / (variance1 + variance2)
-        degenerate_separation = bool(
-            normalized_separation_sq < self.min_component_separation**2
+        distanceBetweenMeansSq = (mean2 - mean1) ** 2
+        normalizedSeparationSq = distanceBetweenMeansSq / (variance1 + variance2)
+        degenerateSeparation = bool(
+            normalizedSeparationSq < self.minComponentSeparation**2
         )
 
-        good_component_weight = self._get_model_component_weights()[
-            self._get_good_component_idx()
+        goodComponentWeight = self.getModelComponentWeights()[
+            self.getGoodComponentIdx()
         ]
-        degenerate_weight = good_component_weight < self.min_good_component_weight
+        degenerateWeight = goodComponentWeight < self.minGoodComponentWeight
 
-        return degenerate_separation, degenerate_weight
+        return degenerateSeparation, degenerateWeight
 
-    def _fit_one_iteration(
+    def fitOneIteration(
         self,
         images: torch.Tensor,
         reference: torch.Tensor,
-        initialize_params: bool = False,
+        initializeParams: bool = False,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, bool]:
         """
         Performs one iteration of the GMM estimation procedure:
@@ -230,54 +234,54 @@ class RecursiveGMMEstimator:
         3. Calculate image weights as probabilities given by the GMM.
         4. Update reference as the new weighted average.
         """
-        distances = self.distance_function(images, reference)
-        preprocessed_distances = self._preprocess_distances(distances)
+        distances = self.distanceFunction(images, reference)
+        preprocessedDistances = self.preprocessDistances(distances)
 
         # Prepare distances for the TorchGaussianMixture model
-        if preprocessed_distances.ndim == 1:
-            preprocessed_distances = preprocessed_distances[:, None]
+        if preprocessedDistances.ndim == 1:
+            preprocessedDistances = preprocessedDistances[:, None]
 
-        if initialize_params:
-            self._initialize_model_params(preprocessed_distances)
+        if initializeParams:
+            self.initializeModelParams(preprocessedDistances)
 
-        self.model.fit(preprocessed_distances)
+        self.model.fit(preprocessedDistances)
 
         parameters = (self.model.means_, self.model.covariances_, self.model.weights_)
-        finite_parameters = all(torch.isfinite(p).all() for p in parameters)
-        valid_covariances = torch.all(self.model.covariances_ > 0)
-        valid_weights = torch.all(self.model.weights_ > 0)
-        if not (finite_parameters and valid_covariances and valid_weights):
+        finiteParameters = all(torch.isfinite(p).all() for p in parameters)
+        validCovariances = torch.all(self.model.covariances_ > 0)
+        validWeights = torch.all(self.model.weights_ > 0)
+        if not (finiteParameters and validCovariances and validWeights):
             raise _UnusableGMM("invalid_gmm", distances)
 
-        raw_responsibilities, weights = self._responsibility_weights(
-            self.model, preprocessed_distances
+        rawResponsibilities, weights = self.responsibilityWeights(
+            self.model, preprocessedDistances
         )
 
         if not all(
             torch.isfinite(w).all() and bool(((w >= 0) & (w <= 1)).all())
-            for w in (raw_responsibilities, weights)
+            for w in (rawResponsibilities, weights)
         ):
             raise RuntimeError("Got invalid responsibilities from GMM")
 
         # Reject a collapsed correction before it can corrupt the next reference.
         if weights.mean() < 1.0e-4 or (
-            weights.sum() < 0.05 * raw_responsibilities.sum()
+            weights.sum() < 0.05 * rawResponsibilities.sum()
         ):
             raise _UnusableGMM("collapsed_weights", distances)
 
         # Reshape weights to allow broadcasting over images
-        weight_shape = (images.shape[0],) + (1,) * (images.ndim - 1)
-        weights = weights.view(weight_shape)
+        weightShape = (images.shape[0],) + (1,) * (images.ndim - 1)
+        weights = weights.view(weightShape)
 
         # The weight sum has been checked; do not add a fixed epsilon to it.
-        next_reference = weighted_average(images, weights, eps=0.0)
-        if not torch.isfinite(next_reference).all():
+        nextReference = weightedAverage(images, weights, eps=0.0)
+        if not torch.isfinite(nextReference).all():
             raise _UnusableGMM("invalid_reference", distances)
-        rel_change = torch.linalg.norm(next_reference - reference) / (
+        relChange = torch.linalg.norm(nextReference - reference) / (
             torch.linalg.norm(reference) + 1.0e-8
         )
 
-        return distances, weights, next_reference, bool(rel_change < self.tol)
+        return distances, weights, nextReference, bool(relChange < self.tol)
 
     @torch.inference_mode()
     def fit(
@@ -290,7 +294,7 @@ class RecursiveGMMEstimator:
         Parameters
         ----------
         images : torch.Tensor
-            Images of shape ``(n_images, *image_shape)``.
+            Images of shape ``(n_images, *imageShape)``.
         reference : torch.Tensor, optional
             Initial reference with the shape of one image. Defaults to the image mean.
 
@@ -302,7 +306,7 @@ class RecursiveGMMEstimator:
             and zero distances.
         """
         # Reset the GMM to avoid carrying over state from previous fit() calls
-        self.model = self._new_model()
+        self.model = self.newModel()
 
         # Get initial reference
         reference = (
@@ -317,27 +321,23 @@ class RecursiveGMMEstimator:
         )
         distances = torch.zeros_like(weights)
         self.converged = False
-        self.n_its = 0
+        self.nIts = 0
 
         # Fitting might fail because of constant distances or non-finite values
         try:
-            for i in range(self.max_iter):
-                self.n_its = i + 1
-                distances, weights, reference, converged = self._fit_one_iteration(
+            for i in range(self.maxIter):
+                self.nIts = i + 1
+                distances, weights, reference, converged = self.fitOneIteration(
                     images,
                     reference,
-                    initialize_params=(i == 0),
+                    initializeParams=(i == 0),
                 )
 
                 if converged:
                     self.converged = True
                     break
 
-            if (
-                self.n_its
-                and self.check_degenerate_model
-                and any(self._degeneracy_checks())
-            ):
+            if self.nIts and self.checkDegenerateModel and any(self.degeneracyChecks()):
                 raise _UnusableGMM("degenerate_components", distances)
         except _UnusableGMM as exc:
             distances = exc.distances
@@ -348,5 +348,5 @@ class RecursiveGMMEstimator:
         return EstimatorResult(
             estimate=reference,
             weights=weights.view(-1, 1, 1),
-            gmm_distances=distances,
+            gmmDistances=distances,
         )

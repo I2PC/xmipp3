@@ -22,18 +22,18 @@ class ADMMData(NamedTuple):
 
 @dataclass
 class ADMMState:
-    reference_real: torch.Tensor
-    reference_fourier: torch.Tensor
-    dual_vars: torch.Tensor
+    referenceReal: torch.Tensor
+    referenceFourier: torch.Tensor
+    dualVars: torch.Tensor
     mu: float
 
 
 class ADMMIterationResult(NamedTuple):
-    next_real: torch.Tensor
-    next_fourier: torch.Tensor
-    weights_real: torch.Tensor
-    weights_fourier: torch.Tensor
-    next_real_transformed: torch.Tensor
+    nextReal: torch.Tensor
+    nextFourier: torch.Tensor
+    weightsReal: torch.Tensor
+    weightsFourier: torch.Tensor
+    nextRealTransformed: torch.Tensor
 
 
 class ADMMEstimator:
@@ -41,106 +41,106 @@ class ADMMEstimator:
 
     def __init__(
         self,
-        irls_real: IRLSMEstimator,
-        irls_fourier: JointIRLSFourier,
-        max_iter: int,
-        initial_mu: float,
-        fourier_multiplier: float,
+        irlsReal: IRLSMEstimator,
+        irlsFourier: JointIRLSFourier,
+        maxIter: int,
+        initialMu: float,
+        fourierMultiplier: float,
         atol: float = 1.0e-4,
         rtol: float = 1.0e-4,
         eps: float = 1.0e-8,
     ) -> None:
-        self.irls_real = irls_real
-        self.irls_fourier = irls_fourier
-        self.max_iter = max_iter
+        self.irlsReal = irlsReal
+        self.irlsFourier = irlsFourier
+        self.maxIter = maxIter
         self.atol = atol
         self.rtol = rtol
-        self.initial_mu = initial_mu
-        self.fourier_multiplier = fourier_multiplier
+        self.initialMu = initialMu
+        self.fourierMultiplier = fourierMultiplier
         self.eps = eps
 
         self.converged = False
-        self.n_its = None
+        self.nIts = None
 
-    def _real_update(
+    def realUpdate(
         self,
         *,
         data: ADMMData,
         state: ADMMState,
-        real_irls_max_iter: int | None = None,
+        realIrlsMaxIter: int | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Solves the real-space subproblem with IRLS"""
         # Pass signal shape from real reference to preserve odd dimensions
-        real_shape = state.reference_real.shape[-2:]
-        prior_mean = torch.fft.irfft2(
-            state.reference_fourier + state.dual_vars / state.mu,
-            s=real_shape,
+        realShape = state.referenceReal.shape[-2:]
+        priorMean = torch.fft.irfft2(
+            state.referenceFourier + state.dualVars / state.mu,
+            s=realShape,
             norm="ortho",
         )
-        return self.irls_real.solve(
+        return self.irlsReal.solve(
             images=data.real.images,
-            image_variance=data.real.variance,
-            image_std=data.real.std,
-            reference=state.reference_real,
-            prior_mean=prior_mean,
-            prior_variance=1.0 / state.mu,
-            max_iter_override=real_irls_max_iter,
+            imageVariance=data.real.variance,
+            imageStd=data.real.std,
+            reference=state.referenceReal,
+            priorMean=priorMean,
+            priorVariance=1.0 / state.mu,
+            maxIterOverride=realIrlsMaxIter,
         )
 
-    def _fourier_update(
+    def fourierUpdate(
         self,
         *,
         data: ADMMData,
         state: ADMMState,
-        next_real_transformed: torch.Tensor,
-        fourier_irls_max_iter: int | None = None,
+        nextRealTransformed: torch.Tensor,
+        fourierIrlsMaxIter: int | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Solves the Fourier-space subproblem with the joint IRLS approach"""
-        prior_mean = next_real_transformed - state.dual_vars / state.mu
-        prior_variance = self.fourier_multiplier * (1.0 / state.mu)
+        priorMean = nextRealTransformed - state.dualVars / state.mu
+        priorVariance = self.fourierMultiplier * (1.0 / state.mu)
 
-        return self.irls_fourier.solve(
+        return self.irlsFourier.solve(
             images=data.fourier.images,
-            image_variance=data.fourier.variance,
-            image_std=data.fourier.std,
+            imageVariance=data.fourier.variance,
+            imageStd=data.fourier.std,
             ctf=data.ctf,
-            reference=state.reference_fourier,
-            prior_mean=prior_mean,
-            prior_variance=prior_variance,
-            max_iter_override=fourier_irls_max_iter,
-            fourier_transform_images=False,
+            reference=state.referenceFourier,
+            priorMean=priorMean,
+            priorVariance=priorVariance,
+            maxIterOverride=fourierIrlsMaxIter,
+            fourierTransformImages=False,
         )
 
-    def _fit_one_iteration(
+    def fitOneIteration(
         self,
         *,
         data: ADMMData,
         state: ADMMState,
-        real_irls_max_iter: int | None = None,
-        fourier_irls_max_iter: int | None = None,
+        realIrlsMaxIter: int | None = None,
+        fourierIrlsMaxIter: int | None = None,
     ) -> ADMMIterationResult:
         # Real update
-        next_real, real_update_weights = self._real_update(
+        nextReal, realUpdateWeights = self.realUpdate(
             data=data,
             state=state,
-            real_irls_max_iter=real_irls_max_iter,
+            realIrlsMaxIter=realIrlsMaxIter,
         )
 
         # Fourier space update
-        next_real_transformed = torch.fft.rfft2(next_real, norm="ortho")
-        next_fourier, fourier_update_weights = self._fourier_update(
+        nextRealTransformed = torch.fft.rfft2(nextReal, norm="ortho")
+        nextFourier, fourierUpdateWeights = self.fourierUpdate(
             data=data,
             state=state,
-            next_real_transformed=next_real_transformed,
-            fourier_irls_max_iter=fourier_irls_max_iter,
+            nextRealTransformed=nextRealTransformed,
+            fourierIrlsMaxIter=fourierIrlsMaxIter,
         )
 
         return ADMMIterationResult(
-            next_real=next_real,
-            next_fourier=next_fourier,
-            weights_real=real_update_weights,
-            weights_fourier=fourier_update_weights,
-            next_real_transformed=next_real_transformed,
+            nextReal=nextReal,
+            nextFourier=nextFourier,
+            weightsReal=realUpdateWeights,
+            weightsFourier=fourierUpdateWeights,
+            nextRealTransformed=nextRealTransformed,
         )
 
     def fit(
@@ -148,205 +148,203 @@ class ADMMEstimator:
         images: torch.Tensor,
         *,
         reference: torch.Tensor | None = None,
-        images_fourier: torch.Tensor | None = None,
-        initial_reference_real: torch.Tensor | None = None,
-        initial_reference_fourier: torch.Tensor | None = None,
-        image_variance_real: torch.Tensor | None = None,
-        image_std_real: torch.Tensor | None = None,
-        image_variance_fourier: torch.Tensor | None = None,
-        image_std_fourier: torch.Tensor | None = None,
+        imagesFourier: torch.Tensor | None = None,
+        initialReferenceReal: torch.Tensor | None = None,
+        initialReferenceFourier: torch.Tensor | None = None,
+        imageVarianceReal: torch.Tensor | None = None,
+        imageStdReal: torch.Tensor | None = None,
+        imageVarianceFourier: torch.Tensor | None = None,
+        imageStdFourier: torch.Tensor | None = None,
         ctf: torch.Tensor | None = None,
     ) -> EstimatorResult:
-        data = self._prepare_data(
+        data = self.prepareData(
             images=images,
-            images_fourier=images_fourier,
-            image_variance_real=image_variance_real,
-            image_std_real=image_std_real,
-            image_variance_fourier=image_variance_fourier,
-            image_std_fourier=image_std_fourier,
+            imagesFourier=imagesFourier,
+            imageVarianceReal=imageVarianceReal,
+            imageStdReal=imageStdReal,
+            imageVarianceFourier=imageVarianceFourier,
+            imageStdFourier=imageStdFourier,
             ctf=ctf,
         )
 
-        state = self._initialize_state(
+        state = self.initializeState(
             data=data,
             reference=reference,
-            initial_reference_real=initial_reference_real,
-            initial_reference_fourier=initial_reference_fourier,
+            initialReferenceReal=initialReferenceReal,
+            initialReferenceFourier=initialReferenceFourier,
         )
 
         results = None
         self.converged = False
-        for i in range(self.max_iter):
-            results = self._fit_one_iteration(
+        for i in range(self.maxIter):
+            results = self.fitOneIteration(
                 data=data,
                 state=state,
-                real_irls_max_iter=min(5 + i, self.irls_real.max_iter),
-                fourier_irls_max_iter=min(5 + i, self.irls_fourier.max_iter),
+                realIrlsMaxIter=min(5 + i, self.irlsReal.maxIter),
+                fourierIrlsMaxIter=min(5 + i, self.irlsFourier.maxIter),
             )
 
             # Update dual variables
-            primal_residual = results.next_fourier - results.next_real_transformed
-            state.dual_vars += state.mu * primal_residual
+            primalResidual = results.nextFourier - results.nextRealTransformed
+            state.dualVars += state.mu * primalResidual
 
             # Convergence check only every five iterations to save time
             if i % 5 != 4:
-                state.reference_real = results.next_real
-                state.reference_fourier = results.next_fourier
+                state.referenceReal = results.nextReal
+                state.referenceFourier = results.nextFourier
                 continue
 
             # Calculate residual norms for convergence check before updating references
-            primal_norm, dual_norm, eps_primal, eps_dual = self._residuals(
+            primalNorm, dualNorm, epsPrimal, epsDual = self.residuals(
                 state=state,
                 results=results,
-                primal_residual=primal_residual,
+                primalResidual=primalResidual,
             )
 
-            state.reference_real = results.next_real
-            state.reference_fourier = results.next_fourier
+            state.referenceReal = results.nextReal
+            state.referenceFourier = results.nextFourier
 
-            if primal_norm < eps_primal and dual_norm < eps_dual:
+            if primalNorm < epsPrimal and dualNorm < epsDual:
                 self.converged = True
                 break
 
-            state.mu = self._mu_update(state.mu, primal_norm, dual_norm)
+            state.mu = self.muUpdate(state.mu, primalNorm, dualNorm)
 
         # NOTE: final estimate calculation and weight aggregation could be changed
         # for something better
 
         # Return mean of real and fourier references as final reference
-        real_shape = state.reference_real.shape[-2:]
-        fourier_ref_to_real = torch.fft.irfft2(
-            state.reference_fourier, s=real_shape, norm="ortho"
+        realShape = state.referenceReal.shape[-2:]
+        fourierRefToReal = torch.fft.irfft2(
+            state.referenceFourier, s=realShape, norm="ortho"
         )
-        estimate = 0.5 * (state.reference_real + fourier_ref_to_real)
+        estimate = 0.5 * (state.referenceReal + fourierRefToReal)
 
         # Aggregate real and fourier weights into per-image scores
         if results is None:
-            weight_shape = (images.shape[0],) + (1,) * (images.ndim - 1)
-            agg_weights = torch.ones(
-                size=weight_shape, dtype=images.dtype, device=images.device
+            weightShape = (images.shape[0],) + (1,) * (images.ndim - 1)
+            aggWeights = torch.ones(
+                size=weightShape, dtype=images.dtype, device=images.device
             )
         else:
-            spatial_dims = tuple(range(1, images.ndim))  # first dim is batch
-            agg_weights_real = results.weights_real.mean(dim=spatial_dims, keepdim=True)
-            agg_weights_fourier = results.weights_fourier.mean(
-                dim=spatial_dims, keepdim=True
+            spatialDims = tuple(range(1, images.ndim))  # first dim is batch
+            aggWeightsReal = results.weightsReal.mean(dim=spatialDims, keepdim=True)
+            aggWeightsFourier = results.weightsFourier.mean(
+                dim=spatialDims, keepdim=True
             )
-            agg_weights = 0.5 * (agg_weights_real + agg_weights_fourier)
+            aggWeights = 0.5 * (aggWeightsReal + aggWeightsFourier)
 
         return EstimatorResult(
             estimate=estimate,
-            weights=agg_weights,
+            weights=aggWeights,
         )
 
-    def _mu_update(self, mu: float, primal_norm: float, dual_norm: float) -> float:
-        if primal_norm > 10 * dual_norm:
+    def muUpdate(self, mu: float, primalNorm: float, dualNorm: float) -> float:
+        if primalNorm > 10 * dualNorm:
             return 2.0 * mu
-        if dual_norm > 10 * primal_norm:
+        if dualNorm > 10 * primalNorm:
             return 0.5 * mu
         return mu
 
-    def _residuals(
+    def residuals(
         self,
         *,
         state: ADMMState,
         results: ADMMIterationResult,
-        primal_residual: torch.Tensor,
+        primalResidual: torch.Tensor,
     ) -> tuple[float, float, np.float64, np.float64]:
-        next_real = results.next_real
-        next_real_transformed = results.next_real_transformed
-        next_fourier = results.next_fourier
+        nextReal = results.nextReal
+        nextRealTransformed = results.nextRealTransformed
+        nextFourier = results.nextFourier
 
-        p = next_fourier.numel()  # number of restrictions
-        n = next_real.numel()  # number of primal variables
-        primal_norm = torch.linalg.norm(primal_residual).item()
-        dual_norm = (
-            state.mu * torch.linalg.norm(next_fourier - state.reference_fourier).item()
+        p = nextFourier.numel()  # number of restrictions
+        n = nextReal.numel()  # number of primal variables
+        primalNorm = torch.linalg.norm(primalResidual).item()
+        dualNorm = (
+            state.mu * torch.linalg.norm(nextFourier - state.referenceFourier).item()
         )
 
-        eps_primal = np.sqrt(p) * self.atol + self.rtol * max(
-            torch.linalg.norm(next_real_transformed).item(),
-            torch.linalg.norm(next_fourier).item(),
+        epsPrimal = np.sqrt(p) * self.atol + self.rtol * max(
+            torch.linalg.norm(nextRealTransformed).item(),
+            torch.linalg.norm(nextFourier).item(),
         )
-        eps_dual = (
+        epsDual = (
             np.sqrt(n) * self.atol
-            + self.rtol * torch.linalg.norm(state.dual_vars).item()
+            + self.rtol * torch.linalg.norm(state.dualVars).item()
         )
 
-        return primal_norm, dual_norm, eps_primal, eps_dual
+        return primalNorm, dualNorm, epsPrimal, epsDual
 
-    def _prepare_data(
+    def prepareData(
         self,
         images: torch.Tensor,
-        images_fourier: torch.Tensor | None = None,
-        image_variance_real: torch.Tensor | None = None,
-        image_std_real: torch.Tensor | None = None,
-        image_variance_fourier: torch.Tensor | None = None,
-        image_std_fourier: torch.Tensor | None = None,
+        imagesFourier: torch.Tensor | None = None,
+        imageVarianceReal: torch.Tensor | None = None,
+        imageStdReal: torch.Tensor | None = None,
+        imageVarianceFourier: torch.Tensor | None = None,
+        imageStdFourier: torch.Tensor | None = None,
         ctf: torch.Tensor | None = None,
     ) -> ADMMData:
         """Prepare real- and Fourier-space image data for ADMM estimation."""
-        if images_fourier is None:
-            images_fourier = torch.fft.rfft2(images, norm="ortho")
+        if imagesFourier is None:
+            imagesFourier = torch.fft.rfft2(images, norm="ortho")
 
-        image_variance_real, image_std_real = self.irls_real._get_safe_variance(
+        imageVarianceReal, imageStdReal = self.irlsReal.getSafeVariance(
             images,
-            image_variance_real,
-            image_std_real,
+            imageVarianceReal,
+            imageStdReal,
         )
 
-        image_variance_fourier, image_std_fourier = (
-            self.irls_fourier._get_safe_variance(
-                images_fourier,
-                image_variance_fourier,
-                image_std_fourier,
-            )
+        imageVarianceFourier, imageStdFourier = self.irlsFourier.getSafeVariance(
+            imagesFourier,
+            imageVarianceFourier,
+            imageStdFourier,
         )
 
         return ADMMData(
             real=ImageData(
                 images=images,
-                variance=image_variance_real,
-                std=image_std_real,
+                variance=imageVarianceReal,
+                std=imageStdReal,
             ),
             fourier=ImageData(
-                images=images_fourier,
-                variance=image_variance_fourier,
-                std=image_std_fourier,
+                images=imagesFourier,
+                variance=imageVarianceFourier,
+                std=imageStdFourier,
             ),
             ctf=ctf,
         )
 
-    def _initialize_state(
+    def initializeState(
         self,
         data: ADMMData,
         reference: torch.Tensor | None = None,
-        initial_reference_real: torch.Tensor | None = None,
-        initial_reference_fourier: torch.Tensor | None = None,
+        initialReferenceReal: torch.Tensor | None = None,
+        initialReferenceFourier: torch.Tensor | None = None,
     ) -> ADMMState:
         """Initialize references, dual variables, and penalty parameter."""
-        given_general_reference = reference is not None
-        given_specific_references = (
-            initial_reference_real is not None or initial_reference_fourier is not None
+        givenGeneralReference = reference is not None
+        givenSpecificReferences = (
+            initialReferenceReal is not None or initialReferenceFourier is not None
         )
-        if given_general_reference and given_specific_references:
+        if givenGeneralReference and givenSpecificReferences:
             raise ValueError(
                 "Cannot provide both a general ``reference`` and space-specific references for ADMM"
             )
 
         if reference is not None:
-            initial_reference_real = reference
-            initial_reference_fourier = torch.fft.rfft2(reference, norm="ortho")
+            initialReferenceReal = reference
+            initialReferenceFourier = torch.fft.rfft2(reference, norm="ortho")
 
-        if initial_reference_real is None:
-            initial_reference_real = data.real.images.mean(dim=0)
+        if initialReferenceReal is None:
+            initialReferenceReal = data.real.images.mean(dim=0)
 
-        if initial_reference_fourier is None:
-            initial_reference_fourier = data.fourier.images.mean(dim=0)
+        if initialReferenceFourier is None:
+            initialReferenceFourier = data.fourier.images.mean(dim=0)
 
         return ADMMState(
-            reference_real=initial_reference_real,
-            reference_fourier=initial_reference_fourier,
-            dual_vars=torch.zeros_like(initial_reference_fourier),
-            mu=self.initial_mu,
+            referenceReal=initialReferenceReal,
+            referenceFourier=initialReferenceFourier,
+            dualVars=torch.zeros_like(initialReferenceFourier),
+            mu=self.initialMu,
         )

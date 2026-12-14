@@ -2,7 +2,7 @@ import torch
 
 
 @torch.no_grad()
-def weighted_average(
+def weightedAverage(
     images: torch.Tensor, weights: torch.Tensor, dim: int = 0, eps: float = 1.0e-6
 ) -> torch.Tensor:
     """
@@ -31,11 +31,11 @@ def weighted_average(
     """
     if dim == 0 and weights.numel() == images.shape[0]:
         weights = weights.reshape(-1)
-        flat_images = images.reshape(images.shape[0], -1)
+        flatImages = images.reshape(images.shape[0], -1)
 
-        return (torch.matmul(weights, flat_images) / (weights.sum() + eps)).reshape(
+        return (torch.matmul(weights, flatImages) / (weights.sum() + eps)).reshape(
             images.shape[1:]
         )
 
-    weight_sum = weights.sum(dim=dim)
-    return (weights * images).sum(dim=dim) / (weight_sum + eps)
+    weightSum = weights.sum(dim=dim)
+    return (weights * images).sum(dim=dim) / (weightSum + eps)

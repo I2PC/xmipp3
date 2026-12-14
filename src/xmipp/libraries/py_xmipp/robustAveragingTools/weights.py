@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable
 
 import torch
@@ -7,10 +8,10 @@ TAGARE_CONSTANT: float = 1.0e-5
 
 
 @torch.no_grad()
-def tagare_weight_precomputed(
-    images_flat: torch.Tensor,
-    image_norms: torch.Tensor,
-    image_norm_sq: torch.Tensor,
+def tagareWeightPrecomputed(
+    imagesFlat: torch.Tensor,
+    imageNorms: torch.Tensor,
+    imageNormSq: torch.Tensor,
     reference: torch.Tensor,
     beta: float,
     eps: float = 1.0e-6,
@@ -23,11 +24,11 @@ def tagare_weight_precomputed(
 
     Parameters
     ----------
-    images_flat : torch.Tensor
+    imagesFlat : torch.Tensor
         Flattened image batch with shape ``(n_images, n_pixels)``.
-    image_norms : torch.Tensor
+    imageNorms : torch.Tensor
         Euclidean norm of each flattened image, with shape ``(n_images,)``.
-    image_norm_sq : torch.Tensor
+    imageNormSq : torch.Tensor
         Squared Euclidean norm of each image, with shape ``(n_images,)``.
     reference : torch.Tensor
         Current reference image.
@@ -41,20 +42,20 @@ def tagare_weight_precomputed(
     torch.Tensor
         One Tagare weight per image, with shape ``(n_images,)``.
     """
-    reference_flat = reference.reshape(-1)
-    reference_norm = torch.linalg.vector_norm(reference_flat)
+    referenceFlat = reference.reshape(-1)
+    referenceNorm = torch.linalg.vector_norm(referenceFlat)
 
-    denominator = image_norms.clamp_min(eps) * reference_norm.clamp_min(eps)
+    denominator = imageNorms.clamp_min(eps) * referenceNorm.clamp_min(eps)
 
-    cosine_sim = torch.mv(images_flat, reference_flat)
-    cosine_sim = cosine_sim.div_(denominator).abs_()
+    cosineSim = torch.mv(imagesFlat, referenceFlat)
+    cosineSim = cosineSim.div_(denominator).abs_()
 
-    orth_norm_sq = image_norm_sq * (1.0 - cosine_sim.square()).clamp_min_(0.0)
+    orthNormSq = imageNormSq * (1.0 - cosineSim.square()).clamp_min_(0.0)
 
-    return orth_norm_sq.mul_(-beta).exp_().mul_(cosine_sim)
+    return orthNormSq.mul_(-beta).exp_().mul_(cosineSim)
 
 
-def calculate_beta_auto(
+def calculateBetaAuto(
     imgs: torch.Tensor,
     mult: float = 1.0,
 ) -> float:
@@ -73,13 +74,13 @@ def calculate_beta_auto(
     float
         Automatically calculated beta value.
     """
-    mean_variance = imgs.var(dim=(1, 2)).mean().item()
-    if mean_variance == 0.0:
-        raise ValueError("All particle images are spatially constant.")
-    return mult * TAGARE_CONSTANT / mean_variance
+    meanVariance = imgs.var(dim=(1, 2)).mean().item()
+    if math.isclose(meanVariance, 0.0, abs_tol=1e-10):
+        raise ValueError("All particle images are approximately constant.")
+    return mult * TAGARE_CONSTANT / meanVariance
 
 
-def smooth_redescending_weights_modulus(
+def smoothRedescendingWeightsModulus(
     images: torch.Tensor,
     reference: torch.Tensor,
     std: torch.Tensor | float,
@@ -107,15 +108,15 @@ def smooth_redescending_weights_modulus(
         Tensor of shape (n, h, w) containing the smooth redescending weights.
     """
     # In-place abs not supported for complex tensors
-    abs_residuals = torch.abs((images - reference) / std)
-    variance_scale = delta**2
+    absResiduals = torch.abs((images - reference) / std)
+    varianceScale = delta**2
 
     # w(r) = exp(- r^2 / delta**2 )
-    square_residuals = abs_residuals.square_()
-    return square_residuals.neg_().div_(variance_scale).exp_()
+    squareResiduals = absResiduals.square_()
+    return squareResiduals.neg_().div_(varianceScale).exp_()
 
 
-def smooth_redescending_weights_norm(
+def smoothRedescendingWeightsNorm(
     images: torch.Tensor,
     reference: torch.Tensor,
     std: torch.Tensor | float,
@@ -128,7 +129,7 @@ def smooth_redescending_weights_norm(
     residuals = (images - reference) / std
 
     dims = tuple(range(1, residuals.ndim))
-    mean_squared_residual = (
+    meanSquaredResidual = (
         residuals.abs()
         .square()
         .mean(
@@ -137,4 +138,4 @@ def smooth_redescending_weights_norm(
         )
     )
 
-    return torch.exp(-mean_squared_residual / delta**2)
+    return torch.exp(-meanSquaredResidual / delta**2)

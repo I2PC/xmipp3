@@ -18,53 +18,52 @@ class JointIRLSFourier:
 
     def __init__(
         self,
-        irls_solver: IRLSMEstimator,
+        irlsSolver: IRLSMEstimator,
         eps: float = 1.0e-8,
-        weight_approach: WeightApproach = "per-coefficient",
+        weightApproach: WeightApproach = "per-coefficient",
         mask: torch.Tensor | None = None,
     ) -> None:
-        self.solver = irls_solver
+        self.solver = irlsSolver
         self.eps = eps
-        self.weight_approach = weight_approach
+        self.weightApproach = weightApproach
         self.mask = mask
 
     @property
-    def max_iter(self) -> int:
-        return self.solver.max_iter
+    def maxIter(self) -> int:
+        return self.solver.maxIter
 
-    def _get_safe_variance(
+    def getSafeVariance(
         self,
-        fourier_images: torch.Tensor,
-        image_variance: torch.Tensor | None = None,
-        image_std: torch.Tensor | None = None,
+        fourierImages: torch.Tensor,
+        imageVariance: torch.Tensor | None = None,
+        imageStd: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """
         Calculates the variance of the modulus of the Fourier space images.
         Returns the variance and the standard deviation, min-clamped to protect
         against division by zero.
         """
-        if image_variance is None:
-            image_variance = fourier_images.abs().var(
-                dim=0, unbiased=fourier_images.shape[0] > 1
-            )
-        if image_std is None:
-            image_std = image_variance.sqrt()
+        if imageVariance is None:
+            correction = 1 if fourierImages.shape[0] > 1 else 0
+            imageVariance = torch.var(fourierImages.abs(), dim=0, correction=correction)
+        if imageStd is None:
+            imageStd = imageVariance.sqrt()
 
-        image_variance = torch.clamp_min(image_variance, self.eps)
-        image_std = torch.clamp_min(image_std, self.eps)
+        imageVariance = torch.clamp_min(imageVariance, self.eps)
+        imageStd = torch.clamp_min(imageStd, self.eps)
 
-        return image_variance, image_std
+        return imageVariance, imageStd
 
-    def _get_masked_data(
+    def getMaskedData(
         self,
         *,
-        fourier_images: torch.Tensor,
-        image_variance: torch.Tensor,
-        image_std: torch.Tensor,
+        fourierImages: torch.Tensor,
+        imageVariance: torch.Tensor,
+        imageStd: torch.Tensor,
         ctf: torch.Tensor | None,
         reference: torch.Tensor | None,
-        prior_mean: torch.Tensor | None,
-        prior_variance: torch.Tensor | float | None,
+        priorMean: torch.Tensor | None,
+        priorVariance: torch.Tensor | float | None,
         mask: torch.Tensor | None,
     ) -> tuple[
         torch.Tensor,
@@ -77,43 +76,43 @@ class JointIRLSFourier:
     ]:
         if mask is None:
             return (
-                fourier_images,
-                image_variance,
-                image_std,
+                fourierImages,
+                imageVariance,
+                imageStd,
                 ctf,
                 reference,
-                prior_mean,
-                prior_variance,
+                priorMean,
+                priorVariance,
             )
 
-        fourier_images = fourier_images[:, mask]
+        fourierImages = fourierImages[:, mask]
 
         if reference is not None:
             reference = reference[mask]
 
-        if prior_mean is not None:
-            prior_mean = prior_mean[mask]
+        if priorMean is not None:
+            priorMean = priorMean[mask]
 
-        if isinstance(prior_variance, torch.Tensor) and prior_variance.numel() > 1:
-            prior_variance = prior_variance[mask]
+        if isinstance(priorVariance, torch.Tensor) and priorVariance.numel() > 1:
+            priorVariance = priorVariance[mask]
 
         if ctf is not None:
             ctf = ctf[:, mask]
 
-        if image_variance.ndim > 0:
-            image_variance = image_variance[mask]
+        if imageVariance.ndim > 0:
+            imageVariance = imageVariance[mask]
 
-        if image_std.ndim > 0:
-            image_std = image_std[mask]
+        if imageStd.ndim > 0:
+            imageStd = imageStd[mask]
 
         return (
-            fourier_images,
-            image_variance,
-            image_std,
+            fourierImages,
+            imageVariance,
+            imageStd,
             ctf,
             reference,
-            prior_mean,
-            prior_variance,
+            priorMean,
+            priorVariance,
         )
 
     @torch.inference_mode()
@@ -121,14 +120,14 @@ class JointIRLSFourier:
         self,
         images: torch.Tensor,
         *,
-        image_variance: torch.Tensor | None = None,
-        image_std: torch.Tensor | None = None,
+        imageVariance: torch.Tensor | None = None,
+        imageStd: torch.Tensor | None = None,
         ctf: torch.Tensor | None = None,
         reference: torch.Tensor | None = None,
-        prior_mean: torch.Tensor | None = None,
-        prior_variance: torch.Tensor | float | None = None,
-        max_iter_override: int | None = None,
-        fourier_transform_images: bool = True,
+        priorMean: torch.Tensor | None = None,
+        priorVariance: torch.Tensor | float | None = None,
+        maxIterOverride: int | None = None,
+        fourierTransformImages: bool = True,
         mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """
@@ -137,39 +136,39 @@ class JointIRLSFourier:
         Parameters
         ----------
         images : torch.Tensor
-            Tensor of shape ``(n_images, *image_shape)`` containing images in real
-            space (if ``fourier_transform_images=True``) or Fourier space.
-        image_variance : torch.Tensor, optional
+            Tensor of shape ``(n_images, *imageShape)`` containing images in real
+            space (if ``fourierTransformImages=True``) or Fourier space.
+        imageVariance : torch.Tensor, optional
             Variance of the Fourier transform modulus of input images.
-            Can be a tensor matching ``image_shape`` (per-coefficient variance) or a
+            Can be a tensor matching ``imageShape`` (per-coefficient variance) or a
             scalar (global image variance).
             Defaults to the sample variance per coefficient, or zero before
             clamping when there is only one image.
-        image_std : torch.Tensor, optional
+        imageStd : torch.Tensor, optional
             Standard deviation of the Fourier transform modulus. Pre-calculated square
-            root of ``image_variance`` to avoid redundant computation.
+            root of ``imageVariance`` to avoid redundant computation.
         ctf : torch.Tensor, optional
             CTF of the input images matching or broadcastable to Fourier images.
             If None, images are assumed to be CTF-corrected.
         reference : torch.Tensor, optional
             Initial reference in the same domain as ``images``.
             Defaults to the average of the Fourier images.
-        prior_mean : torch.Tensor, optional
+        priorMean : torch.Tensor, optional
             Prior mean in the same domain as ``images``.
-            Cannot be provided without also providing a value for ``prior_variance``.
+            Cannot be provided without also providing a value for ``priorVariance``.
             If not provided, no regularization will be applied.
-        prior_variance : torch.Tensor or float, optional
+        priorVariance : torch.Tensor or float, optional
             Prior variance for the estimator. This effectively controls the strength
             of the regularization imposed by the prior mean. A higher value of the
             prior variance means a *weaker* regularization.
-            Cannot be provided without also providing a value for ``prior_mean``.
+            Cannot be provided without also providing a value for ``priorMean``.
             If not provided, no regularization will be applied.
-        max_iter_override : int, optional
+        maxIterOverride : int, optional
             Maximum number of IRLS iterations to be performed by the estimator.
-            Overrides the estimator's default ``max_iter`` for this run.
+            Overrides the estimator's default ``maxIter`` for this run.
         mask : torch.Tensor, optional
             Fourier-space boolean mask to apply to the images before the estimation.
-            Only valid when ``weight_approach="per-image"``.
+            Only valid when ``weightApproach="per-image"``.
 
         Returns
         -------
@@ -181,7 +180,7 @@ class JointIRLSFourier:
         Raises
         ------
         ValueError
-            If a ``mask`` is provided when ``weight_approach == "per-coefficient"``.
+            If a ``mask`` is provided when ``weightApproach == "per-coefficient"``.
 
         Notes
         -----
@@ -190,72 +189,72 @@ class JointIRLSFourier:
         """
         mask = self.mask if mask is None else mask
 
-        if self.weight_approach == "per-coefficient" and mask is not None:
+        if self.weightApproach == "per-coefficient" and mask is not None:
             raise ValueError(
                 "Cannot provide a mask with per-coefficient Fourier estimators"
             )
 
         # Make sure all inputs are set to Fourier space
-        fourier_images = images
-        if fourier_transform_images:
-            fourier_images = torch.fft.rfft2(images)
-            if prior_mean is not None:
-                prior_mean = torch.fft.rfft2(prior_mean)
+        fourierImages = images
+        if fourierTransformImages:
+            fourierImages = torch.fft.rfft2(images)
+            if priorMean is not None:
+                priorMean = torch.fft.rfft2(priorMean)
             if reference is not None:
                 reference = torch.fft.rfft2(reference)
 
         # Keep the full variance for reconstruction with a prior.
-        image_variance, image_std = self._get_safe_variance(
-            fourier_images, image_variance, image_std
+        imageVariance, imageStd = self.getSafeVariance(
+            fourierImages, imageVariance, imageStd
         )
 
         (
-            fourier_images_masked,
-            image_variance_masked,
-            image_std_masked,
-            ctf_masked,
-            reference_masked,
-            prior_mean_masked,
-            prior_variance_masked,
-        ) = self._get_masked_data(
-            fourier_images=fourier_images,
-            image_variance=image_variance,
-            image_std=image_std,
+            fourierImagesMasked,
+            imageVarianceMasked,
+            imageStdMasked,
+            ctfMasked,
+            referenceMasked,
+            priorMeanMasked,
+            priorVarianceMasked,
+        ) = self.getMaskedData(
+            fourierImages=fourierImages,
+            imageVariance=imageVariance,
+            imageStd=imageStd,
             ctf=ctf,
             reference=reference,
-            prior_mean=prior_mean,
-            prior_variance=prior_variance,
+            priorMean=priorMean,
+            priorVariance=priorVariance,
             mask=mask,
         )
 
         # Use the IRLS solver to perform the estimation
         estimate, weights = self.solver.solve(
-            images=fourier_images_masked,
-            image_variance=image_variance_masked,
-            image_std=image_std_masked,
-            ctf=ctf_masked,
-            reference=reference_masked,
-            prior_mean=prior_mean_masked,
-            prior_variance=prior_variance_masked,
-            max_iter_override=max_iter_override,
+            images=fourierImagesMasked,
+            imageVariance=imageVarianceMasked,
+            imageStd=imageStdMasked,
+            ctf=ctfMasked,
+            reference=referenceMasked,
+            priorMean=priorMeanMasked,
+            priorVariance=priorVarianceMasked,
+            maxIterOverride=maxIterOverride,
         )
 
         if mask is not None:
             # Aggregate and reshape weights to make averaging possible
             # NOTE: there are other possibilities that could be considered here for
             # local weights, although masking will mostly be used with global weights
-            weight_spatial_dims = tuple(range(1, weights.ndim))
-            target_weight_shape = (images.shape[0],) + (1,) * (images.ndim - 1)
-            weights = weights.mean(dim=weight_spatial_dims).view(target_weight_shape)
+            weightSpatialDims = tuple(range(1, weights.ndim))
+            targetWeightShape = (images.shape[0],) + (1,) * (images.ndim - 1)
+            weights = weights.mean(dim=weightSpatialDims).view(targetWeightShape)
 
             # Re-calculate estimate with unmasked images
-            estimate = IRLSMEstimator.calculate_update(
-                images=fourier_images,
+            estimate = IRLSMEstimator.calculateUpdate(
+                images=fourierImages,
                 weights=weights,
                 ctf=ctf,
-                prior_mean=prior_mean,
-                prior_variance=prior_variance,
-                image_variance=image_variance,
+                priorMean=priorMean,
+                priorVariance=priorVariance,
+                imageVariance=imageVariance,
                 eps=self.eps,
             )
 
@@ -266,16 +265,16 @@ class JointIRLSFourier:
         self,
         images: torch.Tensor,
         *,
-        image_variance: torch.Tensor | None = None,
-        image_std: torch.Tensor | None = None,
+        imageVariance: torch.Tensor | None = None,
+        imageStd: torch.Tensor | None = None,
         ctf: torch.Tensor | None = None,
         reference: torch.Tensor | None = None,
-        prior_mean: torch.Tensor | None = None,
-        prior_variance: torch.Tensor | float | None = None,
-        max_iter_override: int | None = None,
-        fourier_transform_images: bool = True,
+        priorMean: torch.Tensor | None = None,
+        priorVariance: torch.Tensor | float | None = None,
+        maxIterOverride: int | None = None,
+        fourierTransformImages: bool = True,
         mask: torch.Tensor | None = None,
-        real_shape: tuple[int, int] | None = None,
+        realShape: tuple[int, int] | None = None,
     ) -> EstimatorResult:
         """
         Executes Fourier-domain IRLS optimization and returns a real-space EstimatorResult.
@@ -284,21 +283,21 @@ class JointIRLSFourier:
         ----------
         images : torch.Tensor
             Input images tensor.
-        image_variance : torch.Tensor, optional
+        imageVariance : torch.Tensor, optional
             See ``JointIRLSFourier.solve()``.
-        image_std : torch.Tensor, optional
+        imageStd : torch.Tensor, optional
             See ``JointIRLSFourier.solve()``.
         ctf : torch.Tensor, optional
             See ``JointIRLSFourier.solve()``.
         reference : torch.Tensor, optional
             See ``JointIRLSFourier.solve()``.
-        prior_mean : torch.Tensor, optional
+        priorMean : torch.Tensor, optional
             See ``JointIRLSFourier.solve()``.
-        prior_variance : torch.Tensor or float, optional
+        priorVariance : torch.Tensor or float, optional
             See ``JointIRLSFourier.solve()``.
-        max_iter_override : int, optional
+        maxIterOverride : int, optional
             See ``JointIRLSFourier.solve()``.
-        fourier_transform_images : bool, default=True
+        fourierTransformImages : bool, default=True
             See ``JointIRLSFourier.solve()``.
         mask : torch.Tensor, optional
             See ``JointIRLSFourier.solve()``.
@@ -307,34 +306,34 @@ class JointIRLSFourier:
         -------
         EstimatorResult
             Dataclass containing:
-            - ``estimate``: Real-space reconstructed estimate of shape ``image_shape``.
+            - ``estimate``: Real-space reconstructed estimate of shape ``imageShape``.
             - ``weights``: Aggregated weight tensor with shape ``(n_images, 1, ..., 1)``.
         """
         # Save real spatial shape if available to prevent odd dimension truncation in irfft2
-        if real_shape is None and fourier_transform_images:
-            real_shape = (images.shape[-2], images.shape[-1])
+        if realShape is None and fourierTransformImages:
+            realShape = (images.shape[-2], images.shape[-1])
 
-        fourier_estimate, weights = self.solve(
+        fourierEstimate, weights = self.solve(
             images=images,
-            image_variance=image_variance,
-            image_std=image_std,
+            imageVariance=imageVariance,
+            imageStd=imageStd,
             ctf=ctf,
             reference=reference,
-            prior_mean=prior_mean,
-            prior_variance=prior_variance,
-            max_iter_override=max_iter_override,
-            fourier_transform_images=fourier_transform_images,
+            priorMean=priorMean,
+            priorVariance=priorVariance,
+            maxIterOverride=maxIterOverride,
+            fourierTransformImages=fourierTransformImages,
             mask=mask,
         )
 
         # Aggregate and reshape weights to (n_images, 1, ..., 1) convention
         # The shape of weights might not match images due to masking
-        weight_spatial_dims = tuple(range(1, weights.ndim))
-        agg_weights = weights.mean(dim=weight_spatial_dims, keepdim=True)
-        target_weight_shape = (images.shape[0],) + (1,) * (images.ndim - 1)
-        agg_weights = agg_weights.view(target_weight_shape)
+        weightSpatialDims = tuple(range(1, weights.ndim))
+        aggWeights = weights.mean(dim=weightSpatialDims, keepdim=True)
+        targetWeightShape = (images.shape[0],) + (1,) * (images.ndim - 1)
+        aggWeights = aggWeights.view(targetWeightShape)
 
         return EstimatorResult(
-            estimate=torch.fft.irfft2(fourier_estimate, s=real_shape),
-            weights=agg_weights,
+            estimate=torch.fft.irfft2(fourierEstimate, s=realShape),
+            weights=aggWeights,
         )
