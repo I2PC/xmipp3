@@ -20,17 +20,32 @@
 #  e-mail address 'xmipp@cnb.csic.es'
 # ***************************************************************************
 
-function(write_bashrc BASHRC_PATH XMIPP_HOME)
+function(write_bashrc BASHRC_PATH XMIPP_HOME INSTALL_CONDA_DEPS)
 
-	if(CMAKE_PREFIX_PATH)
-		set(PREFIX_LIB_PATH ${CMAKE_PREFIX_PATH}/lib)
-	endif()
+    if(CMAKE_PREFIX_PATH)
+        set(PREFIX_LIB_PATH ${CMAKE_PREFIX_PATH}/lib)
+    endif()
 
-	string(TIMESTAMP NOW)
+    set(XMIPP3_CONDA_LIB_PATH "")
 
-	configure_file(
-		${CMAKE_CURRENT_FUNCTION_LIST_DIR}/xmipp.bashrc.in
-		${BASHRC_PATH}
-	)
+    if(INSTALL_CONDA_DEPS STREQUAL "ON")
+        execute_process(
+            COMMAND conda info --base
+            OUTPUT_VARIABLE CONDA_BASE
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+        )
+
+        if(CONDA_BASE)
+            set(XMIPP3_CONDA_LIB_PATH "${CONDA_BASE}/envs/xmipp3/lib")
+        endif()
+    endif()
+
+    string(TIMESTAMP NOW)
+
+    configure_file(
+        ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/xmipp.bashrc.in
+        ${BASHRC_PATH}
+    )
 
 endfunction()
