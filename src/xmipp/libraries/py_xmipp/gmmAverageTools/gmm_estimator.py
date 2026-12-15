@@ -1,4 +1,5 @@
-from typing import Optional, Tuple
+from math import isfinite
+from typing import Literal, Optional, Tuple
 
 import torch
 
@@ -8,6 +9,7 @@ from xmippPyModules.gmmAverageTools.torch_gaussian_mixture import TorchGaussianM
 from xmippPyModules.gmmAverageTools.results import EstimatorResult, GMMDiagnostics
 
 MIN_ELEMENTS_FOR_GMM = 50
+DegenerateDistanceAction = Literal["fallback", "error"]
 DEFAULT_BAD_WEIGHT = 0.05
 DEFAULT_BAD_QUANTILE = 0.95
 
@@ -53,7 +55,18 @@ class RecursiveGMMEstimator:
         check_degenerate_model: bool = True,
         min_component_separation: float = 0.05,
         min_good_component_weight: float = 0.30,
+        min_particles: int = MIN_ELEMENTS_FOR_GMM,
+        degenerate_distance_action: DegenerateDistanceAction = "fallback",
     ):
+        if not isinstance(min_particles, int) or min_particles < 0:
+            raise ValueError("Minimum GMM particle count must be a nonnegative integer")
+        if not isfinite(min_component_separation) or min_component_separation < 0:
+            raise ValueError("Minimum GMM component separation must be finite and nonnegative")
+        if not 0 <= min_good_component_weight <= 1:
+            raise ValueError("Minimum good GMM component weight must be between 0 and 1")
+        if degenerate_distance_action not in ("fallback", "error"):
+            raise ValueError("Degenerate distance action must be 'fallback' or 'error'")
+
         self.model = TorchGaussianMixture(
             n_components=2,
             max_iter=gmm_max_iter,
@@ -76,6 +89,8 @@ class RecursiveGMMEstimator:
         self.initial_bad_weight = initial_bad_weight
 
         self.check_degenerate_model = check_degenerate_model
+        self.min_particles = min_particles
+        self.degenerate_distance_action = degenerate_distance_action
         self.min_component_separation = min_component_separation
         self.min_good_component_weight = min_good_component_weight
 
@@ -129,7 +144,7 @@ class RecursiveGMMEstimator:
         Optionally clips the minimum distances to the 0.005 quantile, and/or standardizes
         them to zero mean and standard deviation of one.
         """
-        if distances.numel() < MIN_ELEMENTS_FOR_GMM:
+        if distances.numel() < self.min_particles:
             raise _UnusableGMM("too_few_distances", distances)
 
         raw_distances = distances
@@ -140,6 +155,11 @@ class RecursiveGMMEstimator:
         spread = distances.std(unbiased=False)
         dist_range = distances.max() - distances.min()
         if not torch.isfinite(spread) or dist_range < 1.0e-8:
+            if self.degenerate_distance_action == "error":
+                raise ValueError(
+                    "Cannot fit GMM: particle distances have nonfinite spread or "
+                    "a range below 1e-8."
+                )
             raise _UnusableGMM("constant_distances", raw_distances)
 
         if not self.standardize_distances:

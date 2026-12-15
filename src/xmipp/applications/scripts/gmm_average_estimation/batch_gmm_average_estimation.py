@@ -23,7 +23,11 @@ from xmippPyModules.gmmAverageTools.data import (
 from xmippPyModules.gmmAverageTools.results import GMMDiagnostics
 
 # Import estimator types
-from xmippPyModules.gmmAverageTools.gmm_estimator import RecursiveGMMEstimator
+from xmippPyModules.gmmAverageTools.gmm_estimator import (
+    MIN_ELEMENTS_FOR_GMM,
+    DegenerateDistanceAction,
+    RecursiveGMMEstimator,
+)
 from xmippPyModules.gmmAverageTools.irls_estimator import IRLSMEstimator
 from xmippPyModules.gmmAverageTools.fourier_irls_estimator import (
     JointIRLSFourier,
@@ -94,6 +98,8 @@ class GMMConfig:
     check_degenerate: bool
     min_component_separation: float
     min_good_component_weight: float
+    min_particles: int = MIN_ELEMENTS_FOR_GMM
+    degenerate_distance_action: DegenerateDistanceAction = "fallback"
 
 
 @dataclass
@@ -284,19 +290,31 @@ def build_argument_parser() -> argparse.ArgumentParser:
         "--gmm-check-degenerate",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Check GMM model for degeneracy after final iteration.",
+        help="Check component separation and good-component weight after each fit.",
+    )
+    gmm_group.add_argument(
+        "--gmm-min-particles",
+        type=int,
+        default=MIN_ELEMENTS_FOR_GMM,
+        help="Fall back below this particle count. Use 0 to disable the cutoff.",
+    )
+    gmm_group.add_argument(
+        "--gmm-degenerate-distance-action",
+        choices=get_args(DegenerateDistanceAction),
+        default="fallback",
+        help="Fall back or raise an error for nearly constant or nonfinite distances.",
     )
     gmm_group.add_argument(
         "--gmm-min-component-sep",
         type=float,
         default=0.5,
-        help="Minimum relative separation between the two GMM components.",
+        help="Minimum relative separation between the two GMM components (0 disables).",
     )
     gmm_group.add_argument(
         "--gmm-min-good-weight",
         type=float,
         default=0.4,
-        help="Minimum weight for the good (lower distance) component of the GMM model.",
+        help="Minimum weight for the good (lower distance) component (0 disables).",
     )
 
     # Subparsers for algorithm-specific hyperparameters
@@ -450,10 +468,16 @@ def parse_pipeline_config(args: argparse.Namespace) -> PipelineConfig:
             initialize_params=args.gmm_initialize_params,
             initial_bad_weight=args.gmm_initial_bad_weight,
             # GMM works with distances internally, so the quantile has to be flipped
-            initial_bad_quantile=1.0 - args.gmm_initial_bad_quantile,
+            initial_bad_quantile=(
+                None
+                if args.gmm_initial_bad_quantile is None
+                else 1.0 - args.gmm_initial_bad_quantile
+            ),
             check_degenerate=args.gmm_check_degenerate,
             min_component_separation=args.gmm_min_component_sep,
             min_good_component_weight=args.gmm_min_good_weight,
+            min_particles=args.gmm_min_particles,
+            degenerate_distance_action=args.gmm_degenerate_distance_action,
         )
 
     device = args.device
@@ -531,11 +555,12 @@ def _initialize_fourier_irls(
     use_mask = params.get("lowpass_mask")
     mask = None
     if use_mask:
-        mask = create_lowpass_rfft_mask(
+        mask_array = create_lowpass_rfft_mask(
             image_shape=unmasked_images.shape[1:],
             cutoff=params["lowpass_mask_cutoff"],
             unit="normalized",
         )
+        mask = torch.as_tensor(mask_array, device=unmasked_images.device)
 
     irls_solver = IRLSMEstimator(
         weight_function=weight_function,
@@ -620,6 +645,8 @@ def initialize_estimator(
         check_degenerate_model=gmm_config.check_degenerate,
         min_component_separation=gmm_config.min_component_separation,
         min_good_component_weight=gmm_config.min_good_component_weight,
+        min_particles=gmm_config.min_particles,
+        degenerate_distance_action=gmm_config.degenerate_distance_action,
     )
 
 
@@ -639,6 +666,9 @@ def fit_estimator(
 
     if result.gmm_diagnostics is not None:
         robust_weights = -result.gmm_diagnostics.distances
+        if result.gmm_diagnostics.fallback_reason in ("too_few_distances", "constant_distances"):
+            # Keep raw distances in diagnostics. Export zero for unavailable base scores.
+            robust_weights = torch.where(torch.isfinite(robust_weights), robust_weights, 0.0)
         gmm_weights = result.weights
         weights = gmm_weights
     else:
