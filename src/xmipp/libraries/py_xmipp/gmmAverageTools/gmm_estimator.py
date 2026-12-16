@@ -10,6 +10,8 @@ from xmippPyModules.gmmAverageTools.results import EstimatorResult, GMMDiagnosti
 
 MIN_ELEMENTS_FOR_GMM = 50
 DegenerateDistanceAction = Literal["fallback", "error"]
+DegeneracyCheckTiming = Literal["each-iteration", "final"]
+GMMWeightMode = Literal["peak", "raw"]
 DEFAULT_BAD_WEIGHT = 0.05
 DEFAULT_BAD_QUANTILE = 0.95
 
@@ -58,6 +60,9 @@ class RecursiveGMMEstimator:
         min_particles: int = MIN_ELEMENTS_FOR_GMM,
         degenerate_distance_action: DegenerateDistanceAction = "fallback",
         initial_good_mean_quantile: Optional[float] = None,
+        degeneracy_check_timing: DegeneracyCheckTiming = "each-iteration",
+        weight_mode: GMMWeightMode = "peak",
+        reference_weight_epsilon: float = 0.0,
     ):
         if not isinstance(min_particles, int) or min_particles < 0:
             raise ValueError("Minimum GMM particle count must be a nonnegative integer")
@@ -67,6 +72,12 @@ class RecursiveGMMEstimator:
             raise ValueError("Minimum good GMM component weight must be between 0 and 1")
         if degenerate_distance_action not in ("fallback", "error"):
             raise ValueError("Degenerate distance action must be 'fallback' or 'error'")
+        if degeneracy_check_timing not in ("each-iteration", "final"):
+            raise ValueError("Degeneracy check timing must be 'each-iteration' or 'final'")
+        if weight_mode not in ("peak", "raw"):
+            raise ValueError("GMM weight mode must be 'peak' or 'raw'")
+        if not isfinite(reference_weight_epsilon) or reference_weight_epsilon < 0:
+            raise ValueError("GMM reference weight epsilon must be finite and nonnegative")
 
         self.model = TorchGaussianMixture(
             n_components=2,
@@ -101,6 +112,9 @@ class RecursiveGMMEstimator:
         self.initial_bad_weight = initial_bad_weight
 
         self.check_degenerate_model = check_degenerate_model
+        self.degeneracy_check_timing = degeneracy_check_timing
+        self.weight_mode = weight_mode
+        self.reference_weight_epsilon = reference_weight_epsilon
         self.min_particles = min_particles
         self.degenerate_distance_action = degenerate_distance_action
         self.min_component_separation = min_component_separation
@@ -320,7 +334,7 @@ class RecursiveGMMEstimator:
         raw_responsibilities, cummin_weights, peak_weights = (
             self._responsibility_weights(self.model, std_distances)
         )
-        weights = peak_weights
+        weights = peak_weights if self.weight_mode == "peak" else raw_responsibilities
 
         if not all(
             torch.isfinite(w).all() and bool(((w >= 0) & (w <= 1)).all())
@@ -329,7 +343,7 @@ class RecursiveGMMEstimator:
             raise RuntimeError("Got invalid responsibilities from GMM")
 
         degeneracy = (None, None)
-        if self.check_degenerate_model:
+        if self.check_degenerate_model and self.degeneracy_check_timing == "each-iteration":
             degeneracy = self._degeneracy_checks()
             if any(degeneracy):
                 raise _UnusableGMM(
@@ -360,8 +374,7 @@ class RecursiveGMMEstimator:
         weight_shape = (images.shape[0],) + (1,) * (images.ndim - 1)
         weights = weights.view(weight_shape)
 
-        # The weight sum has been checked; do not add a fixed epsilon to it.
-        next_reference = weighted_average(images, weights, eps=0.0)
+        next_reference = weighted_average(images, weights, eps=self.reference_weight_epsilon)
         if not torch.isfinite(next_reference).all():
             raise _UnusableGMM(
                 "invalid_reference",
@@ -481,7 +494,7 @@ class RecursiveGMMEstimator:
                 )
             except _UnusableGMM as exc:
                 distances = exc.distances
-                diagnostic_weights = exc.peak
+                diagnostic_weights = exc.peak if self.weight_mode == "peak" else exc.raw
                 raw_responsibilities = exc.raw
                 cummin_weights = exc.cummin
                 peak_weights = exc.peak
@@ -495,13 +508,27 @@ class RecursiveGMMEstimator:
 
             model_valid = True
             diagnostic_weights = weights
-            if self.check_degenerate_model:
-                degenerate_separation, degenerate_weight = self._degeneracy_checks()
+            if self.check_degenerate_model and self.degeneracy_check_timing == "each-iteration":
+                degenerate_separation, degenerate_weight = False, False
                 decided_degenerate = False
             reference = next_reference
             if converged:
                 self.converged = True
                 break
+
+        if (
+            self.check_degenerate_model
+            and self.degeneracy_check_timing == "final"
+            and model_valid
+            and fallback_reason is None
+        ):
+            degenerate_separation, degenerate_weight = self._degeneracy_checks()
+            decided_degenerate = degenerate_separation or degenerate_weight
+            if decided_degenerate:
+                fallback_reason = "degenerate_components"
+                weights = torch.ones_like(weights)
+                reference = images.mean(dim=0)
+                self.converged = False
 
         # Missing parameters/weight arrays indicate that this iteration did not
         # produce a valid fitted model. Do not report a stale warm-started model.

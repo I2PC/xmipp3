@@ -25,7 +25,9 @@ from xmippPyModules.gmmAverageTools.results import GMMDiagnostics
 # Import estimator types
 from xmippPyModules.gmmAverageTools.gmm_estimator import (
     MIN_ELEMENTS_FOR_GMM,
+    DegeneracyCheckTiming,
     DegenerateDistanceAction,
+    GMMWeightMode,
     RecursiveGMMEstimator,
 )
 from xmippPyModules.gmmAverageTools.irls_estimator import IRLSMEstimator
@@ -101,6 +103,9 @@ class GMMConfig:
     min_particles: int = MIN_ELEMENTS_FOR_GMM
     degenerate_distance_action: DegenerateDistanceAction = "fallback"
     initial_good_quantile: Optional[float] = None
+    degeneracy_check_timing: DegeneracyCheckTiming = "each-iteration"
+    weight_mode: GMMWeightMode = "peak"
+    reference_weight_epsilon: float = 0.0
 
 
 @dataclass
@@ -271,7 +276,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
         "--gmm-initialize-params",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="For each image class, initialize the GMM model's means and weights to default values.",
+        help="Initialize from quantiles. The negative flag selects seeded initialization.",
     )
     gmm_group.add_argument(
         "--gmm-initial-bad-weight",
@@ -300,7 +305,28 @@ def build_argument_parser() -> argparse.ArgumentParser:
         "--gmm-check-degenerate",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Check component separation and good-component weight after each fit.",
+        help="Check component separation and good-component weight.",
+    )
+    gmm_group.add_argument(
+        "--gmm-degeneracy-check-timing",
+        choices=get_args(DegeneracyCheckTiming),
+        default="each-iteration",
+        help=(
+            "Apply the component checks after each fit or only to the final fit. "
+            "Other safeguards still apply each iteration."
+        ),
+    )
+    gmm_group.add_argument(
+        "--gmm-weight-mode",
+        choices=get_args(GMMWeightMode),
+        default="peak",
+        help="Use peak-corrected monotonic weights or raw posterior probabilities.",
+    )
+    gmm_group.add_argument(
+        "--gmm-reference-weight-epsilon",
+        type=float,
+        default=0.0,
+        help="Add this value to the weight sum when updating the reference.",
     )
     gmm_group.add_argument(
         "--gmm-min-particles",
@@ -489,6 +515,9 @@ def parse_pipeline_config(args: argparse.Namespace) -> PipelineConfig:
                 else 1.0 - args.gmm_initial_good_quantile
             ),
             check_degenerate=args.gmm_check_degenerate,
+            degeneracy_check_timing=args.gmm_degeneracy_check_timing,
+            weight_mode=args.gmm_weight_mode,
+            reference_weight_epsilon=args.gmm_reference_weight_epsilon,
             min_component_separation=args.gmm_min_component_sep,
             min_good_component_weight=args.gmm_min_good_weight,
             min_particles=args.gmm_min_particles,
@@ -659,6 +688,9 @@ def initialize_estimator(
         random_state=estimator_config.random_state,
         gmm_max_iter=gmm_config.internal_max_iter,
         check_degenerate_model=gmm_config.check_degenerate,
+        degeneracy_check_timing=gmm_config.degeneracy_check_timing,
+        weight_mode=gmm_config.weight_mode,
+        reference_weight_epsilon=gmm_config.reference_weight_epsilon,
         min_component_separation=gmm_config.min_component_separation,
         min_good_component_weight=gmm_config.min_good_component_weight,
         min_particles=gmm_config.min_particles,
