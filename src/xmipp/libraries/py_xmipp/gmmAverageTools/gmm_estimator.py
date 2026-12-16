@@ -57,6 +57,7 @@ class RecursiveGMMEstimator:
         min_good_component_weight: float = 0.30,
         min_particles: int = MIN_ELEMENTS_FOR_GMM,
         degenerate_distance_action: DegenerateDistanceAction = "fallback",
+        initial_good_mean_quantile: Optional[float] = None,
     ):
         if not isinstance(min_particles, int) or min_particles < 0:
             raise ValueError("Minimum GMM particle count must be a nonnegative integer")
@@ -83,9 +84,20 @@ class RecursiveGMMEstimator:
         self.initialize_params = initialize_params
         if initial_bad_mean_quantile is not None and not(0.5 < initial_bad_mean_quantile < 1.0):
             raise ValueError("initial_bad_mean_quantile must be strictly between 0.5 and 1.0")
+        bad_quantile = (
+            DEFAULT_BAD_QUANTILE if initial_bad_mean_quantile is None else initial_bad_mean_quantile
+        )
+        if initial_good_mean_quantile is not None and not (
+            0.0 <= initial_good_mean_quantile < bad_quantile
+        ):
+            raise ValueError(
+                "initial_good_mean_quantile must be a nonnegative distance quantile "
+                "below the bad mean quantile"
+            )
         if initial_bad_weight is not None and not(0.0 < initial_bad_weight < 1.0):
             raise ValueError("initial_bad_weight must be strictly between 0.0 and 1.0")
         self.initial_bad_mean_quantile = initial_bad_mean_quantile
+        self.initial_good_mean_quantile = initial_good_mean_quantile
         self.initial_bad_weight = initial_bad_weight
 
         self.check_degenerate_model = check_degenerate_model
@@ -115,11 +127,7 @@ class RecursiveGMMEstimator:
         return model
 
     def _initialize_model_params(self, distances: torch.Tensor) -> None:
-        """
-        Initializes self.model's component weight and mean parameters:
-        - Good (lower distance) class: weight 0.8, mean equal to the 0.2 quantile of distances.
-        - Bad (higher distance) class: weight 0.2, mean equal to the 0.8 quantile of distances.
-        """
+        """Set component weights and initialize means from distance quantiles."""
         bad_weight = DEFAULT_BAD_WEIGHT if self.initial_bad_weight is None else self.initial_bad_weight
 
         component_weights = torch.tensor(
@@ -129,8 +137,11 @@ class RecursiveGMMEstimator:
         )
 
         bad_quantile = DEFAULT_BAD_QUANTILE if self.initial_bad_mean_quantile is None else self.initial_bad_mean_quantile
+        good_quantile = (
+            0.5 if self.initial_good_mean_quantile is None else self.initial_good_mean_quantile
+        )
         quantiles_for_means = torch.tensor(
-            [0.5, bad_quantile], dtype=distances.dtype, device=distances.device
+            [good_quantile, bad_quantile], dtype=distances.dtype, device=distances.device
         )
         component_means = torch.quantile(distances.reshape(-1), quantiles_for_means)
 

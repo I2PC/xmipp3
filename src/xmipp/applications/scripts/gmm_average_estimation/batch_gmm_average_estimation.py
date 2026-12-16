@@ -94,12 +94,13 @@ class GMMConfig:
     standardize_distances: bool
     initialize_params: bool
     initial_bad_weight: float
-    initial_bad_quantile: float 
+    initial_bad_quantile: Optional[float]
     check_degenerate: bool
     min_component_separation: float
     min_good_component_weight: float
     min_particles: int = MIN_ELEMENTS_FOR_GMM
     degenerate_distance_action: DegenerateDistanceAction = "fallback"
+    initial_good_quantile: Optional[float] = None
 
 
 @dataclass
@@ -287,6 +288,15 @@ def build_argument_parser() -> argparse.ArgumentParser:
         )
     )
     gmm_group.add_argument(
+        "--gmm-initial-good-quantile",
+        type=float,
+        help=(
+            "Weight quantile used to initialize the good component mean. "
+            "It must be greater than the bad weight quantile and at most 1. "
+            "Defaults to the median."
+        ),
+    )
+    gmm_group.add_argument(
         "--gmm-check-degenerate",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -467,11 +477,16 @@ def parse_pipeline_config(args: argparse.Namespace) -> PipelineConfig:
             standardize_distances=args.gmm_standardize_distances,
             initialize_params=args.gmm_initialize_params,
             initial_bad_weight=args.gmm_initial_bad_weight,
-            # GMM works with distances internally, so the quantile has to be flipped
+            # GMM works with distances internally, so flip the weight quantiles.
             initial_bad_quantile=(
                 None
                 if args.gmm_initial_bad_quantile is None
                 else 1.0 - args.gmm_initial_bad_quantile
+            ),
+            initial_good_quantile=(
+                None
+                if args.gmm_initial_good_quantile is None
+                else 1.0 - args.gmm_initial_good_quantile
             ),
             check_degenerate=args.gmm_check_degenerate,
             min_component_separation=args.gmm_min_component_sep,
@@ -639,6 +654,7 @@ def initialize_estimator(
         standardize_distances=gmm_config.standardize_distances,
         initialize_params=gmm_config.initialize_params,
         initial_bad_mean_quantile=gmm_config.initial_bad_quantile,
+        initial_good_mean_quantile=gmm_config.initial_good_quantile,
         initial_bad_weight=gmm_config.initial_bad_weight,
         random_state=estimator_config.random_state,
         gmm_max_iter=gmm_config.internal_max_iter,
